@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="KisanMandi AI Logo">
+  <defs>
+    <linearGradient id="km-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#14452b" />
+      <stop offset="100%" stop-color="#092214" />
+    </linearGradient>
+    <linearGradient id="km-leaf-l" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="55%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <linearGradient id="km-leaf-r" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7" />
+      <stop offset="55%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+    <radialGradient id="km-orb" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#a7f3d0" />
+      <stop offset="55%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#059669" />
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded botanical container -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#km-bg)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.5" />
+
+  <!-- Centered emblem -->
+  <g transform="translate(8 7.5)">
+    <!-- Harvest bowl / anchor arc -->
+    <path d="M 11 32 C 13.5 42, 34.5 42, 37 32" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" />
+
+    <!-- Central stem -->
+    <line x1="24" y1="39.2" x2="24" y2="16.4" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" />
+
+    <!-- Left leaf -->
+    <path d="M 23 27.6 C 16.6 27.6, 12 23.4, 12 17.2 C 18.2 17.2, 22.8 21.2, 23 27.6 Z" fill="url(#km-leaf-l)" />
+    <path d="M 21.8 26.4 L 15 19.9" fill="none" stroke="rgba(9,34,20,0.28)" stroke-width="1.2" stroke-linecap="round" />
+
+    <!-- Right leaf -->
+    <path d="M 25 27.6 C 31.4 27.6, 36 23.4, 36 17.2 C 29.8 17.2, 25.2 21.2, 25 27.6 Z" fill="url(#km-leaf-r)" />
+    <path d="M 26.2 26.4 L 33 19.9" fill="none" stroke="rgba(9,34,20,0.28)" stroke-width="1.2" stroke-linecap="round" />
+
+    <!-- Top AI seed node -->
+    <circle cx="24" cy="12" r="4.3" fill="url(#km-orb)" />
+    <circle cx="22.6" cy="10.6" r="1.25" fill="#ecfdf5" opacity="0.85" />
+  </g>
+</svg>
