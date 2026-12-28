@@ -29,7 +29,7 @@
     .gate-kpi-val { font-size: 2rem; font-weight: 800; line-height: 1.1; color: var(--forest-900); }
     .gate-kpi-val.is-in { color: var(--emerald-600); }
     .gate-kpi-val.is-wait { color: var(--amber-700); }
-    .kpi-icon-orb { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; }
+    .kpi-icon-orb { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; font-size: 1.25rem; }
     .gate-progress-bar { margin-bottom: 18px; padding: 12px 18px; border-radius: var(--radius-lg); display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
     .gate-progress-label { font-size: 0.86rem; font-weight: 700; color: var(--forest-900); white-space: nowrap; }
     .gate-progress-track { flex: 1; min-width: 160px; height: 10px; border-radius: 999px; background: rgba(14, 51, 31, 0.12); overflow: hidden; }
@@ -41,14 +41,46 @@
     .gate-panel-title { margin: 2px 0 0; font-size: 1.2rem; font-weight: 800; color: var(--forest-900); }
     .gate-verify-row { display: flex; gap: 10px; margin-bottom: 12px; }
     .gate-code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; font-weight: 800; letter-spacing: 0.06em; }
-    .gate-cam-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    .gate-cam-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
     .gate-cam-btn { min-height: 44px; padding: 8px 16px; border-radius: 12px; border: 1.5px solid rgba(14, 51, 31, 0.18); background: #ffffff; color: var(--forest-900); font-family: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
     .gate-cam-btn.stop { border-color: #fca5a5; background: #fef2f2; color: var(--red-700); }
-    .scanner-stage { position: relative; border-radius: 16px; overflow: hidden; border: 2px dashed rgba(14, 51, 31, 0.2); background: rgba(255, 255, 255, 0.68); min-height: 150px; display: flex; align-items: center; justify-content: center; }
-    .scanner-stage.is-active { border-style: solid; border-color: var(--emerald-600); background: #0d2618; }
-    .scanner-placeholder { text-align: center; padding: 28px 18px; color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.9rem; font-weight: 600; }
-    #reader { width: 100%; }
-    #reader video { border-radius: 14px; }
+    .scan-status { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
+    .scan-status.active { color: var(--emerald-600); }
+
+    /* Block layout so html5-qrcode video always gets full width */
+    .scanner-stage {
+      display: block;
+      width: 100%;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px dashed rgba(14, 51, 31, 0.22);
+      background: rgba(255, 255, 255, 0.72);
+      min-height: 120px;
+    }
+    .scanner-stage.is-active {
+      border-style: solid;
+      border-color: var(--emerald-600);
+      background: #0b1f14;
+      min-height: 260px;
+    }
+    .scanner-placeholder {
+      text-align: center;
+      padding: 34px 18px;
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    #reader {
+      width: 100% !important;
+      display: block;
+    }
+    #reader video {
+      width: 100% !important;
+      height: auto !important;
+      display: block;
+      border-radius: 14px;
+    }
+
     .gate-result { margin-top: 14px; padding: 16px 18px; border-radius: 16px; display: none; border: 1.5px solid transparent; }
     .gate-result.ok { display: block; background: #dcfce7; border-color: #86efac; color: var(--forest-900); }
     .gate-result.err { display: block; background: #fee2e2; border-color: #fca5a5; color: var(--red-700); }
@@ -63,7 +95,7 @@
     .count-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 800; }
     .count-pill.wait { background: var(--amber-100); color: var(--amber-700); }
     .count-pill.in { background: var(--emerald-100); color: var(--emerald-600); }
-    .queue-list { display: flex; flex-direction: column; gap: 10px; max-height: 290px; overflow-y: auto; }
+    .queue-list { display: flex; flex-direction: column; gap: 10px; max-height: 300px; overflow-y: auto; }
     .queue-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; border-radius: 14px; background: #ffffff; border: 1px solid rgba(14, 51, 31, 0.1); }
     .queue-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.94rem; font-weight: 800; color: var(--forest-900); }
     .queue-meta { margin-top: 2px; font-size: 0.82rem; font-weight: 600; color: var(--text-muted); }
@@ -103,7 +135,7 @@
         </div>
       </a>
       <div class="topbar-actions">
-        <div class="live-pill"><span class="live-dot"></span><span id="txt-live">Live · Auto sync</span></div>
+        <div class="live-pill"><span class="live-dot"></span><span id="txt-live">Live · 5s sync</span></div>
         <button class="lang-toggle" id="btn-lang" type="button">हिंदी</button>
         <a class="back-portal-link" href="/">← <span id="txt-back">Farmer App</span></a>
       </div>
@@ -173,6 +205,7 @@
         <div class="gate-cam-row">
           <button type="button" class="gate-cam-btn" id="btn-start-cam"><span id="txt-start-cam">Start Camera Scanner</span></button>
           <button type="button" class="gate-cam-btn stop hidden" id="btn-stop-cam"><span id="txt-stop-cam">Stop Camera</span></button>
+          <span class="scan-status" id="scan-status"></span>
         </div>
         <div class="scanner-stage" id="scanner-stage">
           <div class="scanner-placeholder" id="scanner-placeholder"><span id="txt-cam-hint">Point camera at a farmer's QR gate pass</span></div>
@@ -207,10 +240,9 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script>
-    const CONFIG_CACHE_KEY = 'km_gate_config_v1';
     const I18N = {
       en: {
-        langBtn: 'हिंदी', subtitle: 'Gate Operator Scanner', live: 'Live · Auto sync', back: 'Farmer App',
+        langBtn: 'हिंदी', subtitle: 'Gate Operator Scanner', live: 'Live · 5s sync', back: 'Farmer App',
         mandi: 'Mandi', date: 'Arrival Date', pin: 'Operator PIN', booked: 'Total Booked',
         checked: 'Checked In', waiting: 'Waiting at Gate', progress: 'Check-in Progress',
         kickerScan: 'GATE CHECK-IN', headingScan: 'Scan QR or Enter Gate Pass', verifyBtn: 'Verify & Check In',
@@ -218,16 +250,17 @@
         tip: 'Tip: Tap any waiting pass on the right to check it in during a demo.',
         kickerQueue: 'LIVE QUEUE', headingQueue: 'Tractor Arrivals', headingWaiting: 'Waiting Passes',
         headingRecent: 'Recent Check-Ins', btnCheckIn: 'Check In', badgeIn: 'Checked In',
-        emptyWaiting: 'All passes checked in (or none booked for this date).',
+        emptyWaiting: 'All passes checked in (or none booked for this mandi & date).',
         emptyRecent: 'No check-ins yet for this date.', verifiedTitle: 'Verified — Proceed to',
         rejectedTitle: 'Rejected', checkingTitle: 'Verifying pass…', enterCodeTitle: 'Enter a pass code',
         enterCodeBody: 'Please type or scan a KM-XXXXXX gate pass.', camUnavailable: 'Camera unavailable',
         camUnavailableBody: 'Allow camera permission or enter the KM-XXXXXX code manually.',
         scannerLoading: 'Scanner is still loading. Try again in a second.', netErrTitle: 'Connection error',
         netErrBody: 'Could not reach the server. Please try again.', updated: 'Updated', qtl: 'qtl',
+        camActive: 'Camera active — scanning…', detected: 'Detected',
       },
       hi: {
-        langBtn: 'EN', subtitle: 'गेट ऑपरेटर स्कैनर', live: 'लाइव · ऑटो सिंक', back: 'किसान ऐप',
+        langBtn: 'EN', subtitle: 'गेट ऑपरेटर स्कैनर', live: 'लाइव · 5s सिंक', back: 'किसान ऐप',
         mandi: 'मंडी', date: 'आगमन तारीख', pin: 'ऑपरेटर PIN', booked: 'कुल बुकिंग',
         checked: 'चेक-इन हुए', waiting: 'गेट पर प्रतीक्षारत', progress: 'चेक-इन प्रगति',
         kickerScan: 'गेट चेक-इन', headingScan: 'QR स्कैन करें या पास कोड डालें', verifyBtn: 'सत्यापित और चेक-इन करें',
@@ -235,13 +268,14 @@
         tip: 'टिप: डेमो के दौरान दाईं ओर किसी भी पास पर टैप करके चेक-इन करें।',
         kickerQueue: 'लाइव कतार', headingQueue: 'ट्रैक्टर आगमन', headingWaiting: 'प्रतीक्षारत पास',
         headingRecent: 'हालिया चेक-इन', btnCheckIn: 'चेक-इन', badgeIn: 'चेक-इन हो गया',
-        emptyWaiting: 'सभी पास चेक-इन हो चुके हैं (या इस तारीख की कोई बुकिंग नहीं है)।',
+        emptyWaiting: 'सभी पास चेक-इन हो चुके हैं (या इस मंडी/तारीख की कोई बुकिंग नहीं है)।',
         emptyRecent: 'इस तारीख के लिए अभी कोई चेक-इन नहीं हुआ है।', verifiedTitle: 'सत्यापित — आगे बढ़ें:',
         rejectedTitle: 'अस्वीकृत', checkingTitle: 'पास जांचा जा रहा है…', enterCodeTitle: 'पास कोड दर्ज करें',
         enterCodeBody: 'कृपया KM-XXXXXX गेट पास टाइप या स्कैन करें।', camUnavailable: 'कैमरा उपलब्ध नहीं',
         camUnavailableBody: 'कैमरा अनुमति दें या KM-XXXXXX कोड हाथ से दर्ज करें।',
         scannerLoading: 'स्कैनर लोड हो रहा है। कृपया एक सेकंड बाद पुनः प्रयास करें।', netErrTitle: 'कनेक्शन त्रुटि',
         netErrBody: 'सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।', updated: 'अपडेट:', qtl: 'क्विंटल',
+        camActive: 'कैमरा चालू है — स्कैन हो रहा है…', detected: 'मिला:',
       },
     };
 
@@ -261,8 +295,17 @@
     const stopCamBtn = document.getElementById('btn-stop-cam');
     const scannerStage = document.getElementById('scanner-stage');
     const scannerPlaceholder = document.getElementById('scanner-placeholder');
+    const scanStatus = document.getElementById('scan-status');
 
     const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+
+    function getLocalTodayIso() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
 
     function showToast(msg, isError = false) {
       const wrap = document.getElementById('toast-container');
@@ -270,7 +313,7 @@
       el.className = 'toast' + (isError ? ' toast-error' : '');
       el.textContent = msg;
       wrap.appendChild(el);
-      setTimeout(() => el.remove(), 2500);
+      setTimeout(() => el.remove(), 2600);
     }
 
     function applyConfigData(data) {
@@ -278,7 +321,7 @@
       const selected = mandiSel.value;
       mandiSel.innerHTML = mandis.map(m => `<option value="${m.id}">${lang === 'hi' && m.name_hi ? m.name_hi : m.name_en}</option>`).join('');
       if (selected) mandiSel.value = selected;
-      if (!dateSel.value) dateSel.value = data.dates?.[0]?.date || new Date().toISOString().slice(0, 10);
+      if (!dateSel.value) dateSel.value = data.dates?.[0]?.date || getLocalTodayIso();
     }
 
     function applyTranslations() {
@@ -351,29 +394,29 @@
 
     async function loadConfig() {
       try {
-        const cached = sessionStorage.getItem(CONFIG_CACHE_KEY);
-        if (cached) {
-          applyConfigData(JSON.parse(cached));
-          loadQueue(); // fetch queue immediately in parallel
-        }
         const res = await fetch('/api/config');
-        if (!res.ok) throw new Error('Config failed');
+        if (!res.ok) throw new Error('Config HTTP ' + res.status);
         const data = await res.json();
-        sessionStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(data));
         applyConfigData(data);
-        if (!cached) await loadQueue();
-      } catch {
-        if (!mandis.length) waitingList.innerHTML = `<div class="queue-empty">${t('netErrBody')}</div>`;
+        await loadQueue(true);
+      } catch (err) {
+        waitingList.innerHTML = `<div class="queue-empty">${t('netErrBody')}</div>`;
+        showToast(t('netErrBody'), true);
       }
     }
 
-    async function loadQueue() {
-      if (isLoadingQueue || !mandiSel.value || !dateSel.value) return;
+    async function loadQueue(force = false) {
+      if ((isLoadingQueue && !force) || !mandiSel.value || !dateSel.value) return;
       isLoadingQueue = true;
       refreshBtn.classList.add('spinning');
       try {
-        const res = await fetch(`/api/gate/queue?mandi_id=${encodeURIComponent(mandiSel.value)}&date=${encodeURIComponent(dateSel.value)}`);
-        if (!res.ok) return;
+        const url = `/api/gate/queue?mandi_id=${encodeURIComponent(mandiSel.value)}&date=${encodeURIComponent(dateSel.value)}&_t=${Date.now()}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.detail || `Queue error (${res.status})`, true);
+          return;
+        }
         lastQueue = await res.json();
         lastUpdatedTime = new Date();
         renderQueue(lastQueue);
@@ -401,8 +444,9 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ booking_id: code, operator_pin: pinInput.value.trim() || '1234' }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) {
+          lastScanCode = ''; // allow immediate re-scan on failure
           showResult('err', t('rejectedTitle'), data.detail || 'Could not verify pass.');
           showToast(data.detail || t('rejectedTitle'), true);
           return;
@@ -417,8 +461,12 @@
         showToast(`✓ ${b.booking_id} → ${b.gate_lane}`);
         if (navigator.vibrate) navigator.vibrate(50);
         codeInput.value = '';
-        await loadQueue();
+        // Sync queue dropdowns to match scanned pass if needed
+        if (b.mandi_id && mandiSel.value !== b.mandi_id) mandiSel.value = b.mandi_id;
+        if (b.arrival_date && dateSel.value !== b.arrival_date) dateSel.value = b.arrival_date;
+        await loadQueue(true);
       } catch {
+        lastScanCode = '';
         showResult('err', t('netErrTitle'), t('netErrBody'));
       } finally {
         isVerifying = false;
@@ -428,36 +476,49 @@
 
     verifyBtn.addEventListener('click', () => verifyPass());
     codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPass(); });
-    mandiSel.addEventListener('change', loadQueue);
-    dateSel.addEventListener('change', loadQueue);
-    refreshBtn.addEventListener('click', loadQueue);
+    mandiSel.addEventListener('change', () => loadQueue(true));
+    dateSel.addEventListener('change', () => loadQueue(true));
+    refreshBtn.addEventListener('click', () => loadQueue(true));
     document.getElementById('btn-lang').addEventListener('click', () => { lang = lang === 'en' ? 'hi' : 'en'; applyTranslations(); });
     document.getElementById('btn-toggle-pin').addEventListener('click', () => { pinInput.type = pinInput.type === 'password' ? 'text' : 'password'; });
 
     startCamBtn.addEventListener('click', async () => {
       if (!window.Html5Qrcode) return showResult('err', t('camUnavailable'), t('scannerLoading'));
+      if (qrScanner) return;
       qrScanner = new Html5Qrcode('reader');
       try {
         scannerPlaceholder.classList.add('hidden');
         scannerStage.classList.add('is-active');
-        await qrScanner.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 220, height: 220 } },
-          async (decodedText) => {
-            const match = decodedText.match(/KM-[A-Z0-9]{4,}/i);
-            const code = match ? match[0].toUpperCase() : decodedText.trim();
-            const now = Date.now();
-            if (code === lastScanCode && now - lastScanAt < 4000) return;
-            lastScanCode = code;
-            lastScanAt = now;
-            await verifyPass(code);
-          }
-        );
+        scanStatus.textContent = t('camActive');
+        scanStatus.classList.add('active');
+
+        const onScanSuccess = async (decodedText) => {
+          const match = String(decodedText || '').match(/KM-[A-Z0-9]{4,}/i);
+          const code = match ? match[0].toUpperCase() : String(decodedText || '').trim().toUpperCase();
+          const now = Date.now();
+          if (!code || (code === lastScanCode && now - lastScanAt < 2500)) return;
+          lastScanCode = code;
+          lastScanAt = now;
+          scanStatus.textContent = `${t('detected')} ${code}`;
+          await verifyPass(code);
+        };
+
+        const scanCfg = { fps: 12, qrbox: { width: 220, height: 220 } };
+        try {
+          await qrScanner.start({ facingMode: 'environment' }, scanCfg, onScanSuccess);
+        } catch {
+          // Fallback to default webcam (laptop)
+          await qrScanner.start({ facingMode: 'user' }, scanCfg, onScanSuccess);
+        }
+
         startCamBtn.classList.add('hidden');
         stopCamBtn.classList.remove('hidden');
       } catch {
+        qrScanner = null;
         scannerPlaceholder.classList.remove('hidden');
         scannerStage.classList.remove('is-active');
+        scanStatus.textContent = '';
+        scanStatus.classList.remove('active');
         showResult('err', t('camUnavailable'), t('camUnavailableBody'));
       }
     });
@@ -469,13 +530,15 @@
       }
       scannerPlaceholder.classList.remove('hidden');
       scannerStage.classList.remove('is-active');
+      scanStatus.textContent = '';
+      scanStatus.classList.remove('active');
       startCamBtn.classList.remove('hidden');
       stopCamBtn.classList.add('hidden');
     });
 
     applyTranslations();
     loadConfig();
-    setInterval(() => { if (!document.hidden && !isVerifying) loadQueue(); }, 12000);
+    setInterval(() => { if (!document.hidden && !isVerifying) loadQueue(); }, 5000);
   </script>
 </body>
 </html>
