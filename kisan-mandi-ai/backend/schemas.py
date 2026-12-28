@@ -168,6 +168,9 @@ class BookingOut(BaseModel):
     gate_lane: str
     est_wait_min: int
     created_at: str
+    user_id: Optional[str] = None
+    status: str = "booked"
+    checked_in_at: Optional[str] = None
 
 
 class StorageEvalRequest(BaseModel):

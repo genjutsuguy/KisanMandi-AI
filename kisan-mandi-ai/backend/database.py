@@ -7,6 +7,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or ""
+IS_POSTGRES = DATABASE_URL.startswith(("postgres://", "postgresql://"))
+
 DB_PATH = (
     Path("/tmp/kisan_mandi.db")
     if os.environ.get("VERCEL")
@@ -14,17 +17,75 @@ DB_PATH = (
 )
 
 
-def get_connection() -> sqlite3.Connection:
+def db_engine_label() -> str:
+    return "postgres (neon)" if IS_POSTGRES else "sqlite (local)"
+
+
+def _ph(sql: str) -> str:
+    """Convert SQLite `?` placeholders to Postgres `%s` when using Postgres."""
+    return sql.replace("?", "%s") if IS_POSTGRES else sql
+
+
+def get_connection() -> Any:
+    if IS_POSTGRES:
+        import psycopg
+        from psycopg.rows import dict_row
+
+        return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
 
+def _exec(conn: Any, sql: str, params: tuple = ()) -> Any:
+    query = _ph(sql)
+    if IS_POSTGRES:
+        cur = conn.cursor()
+        cur.execute(query, params)
+        return cur
+    return conn.execute(query, params)
+
+
+def _exec_many(conn: Any, sql: str, rows: List[tuple]) -> None:
+    query = _ph(sql)
+    if IS_POSTGRES:
+        with conn.cursor() as cur:
+            cur.executemany(query, rows)
+    else:
+        conn.executemany(query, rows)
+
+
+def _migrate_bookings_columns(conn: Any) -> None:
+    """Ensure new Upgrade 1/2 columns exist on pre-existing tables."""
+    alters_pg = [
+        "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS user_id TEXT;",
+        "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'booked';",
+        "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checked_in_at TEXT;",
+    ]
+    alters_sq = [
+        "ALTER TABLE bookings ADD COLUMN user_id TEXT;",
+        "ALTER TABLE bookings ADD COLUMN status TEXT NOT NULL DEFAULT 'booked';",
+        "ALTER TABLE bookings ADD COLUMN checked_in_at TEXT;",
+    ]
+    if IS_POSTGRES:
+        with conn.cursor() as cur:
+            for stmt in alters_pg:
+                cur.execute(stmt)
+    else:
+        existing_cols = {
+            r["name"] for r in conn.execute("PRAGMA table_info(bookings)").fetchall()
+        }
+        for stmt, col in zip(alters_sq, ("user_id", "status", "checked_in_at")):
+            if col not in existing_cols:
+                conn.execute(stmt)
+
+
 def init_db() -> None:
     conn = get_connection()
     try:
-        conn.executescript(
+        ddl_statements = [
             """
             CREATE TABLE IF NOT EXISTS crops (
                 id TEXT PRIMARY KEY,
@@ -35,8 +96,9 @@ def init_db() -> None:
                 perishable INTEGER NOT NULL,
                 max_safe_days INTEGER NOT NULL,
                 monthly_shrinkage_pct REAL NOT NULL
-            );
-
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS mandis (
                 id TEXT PRIMARY KEY,
                 name_en TEXT NOT NULL,
@@ -46,8 +108,9 @@ def init_db() -> None:
                 commission_pct REAL NOT NULL,
                 unloading_per_qtl REAL NOT NULL,
                 gate_lanes INTEGER NOT NULL
-            );
-
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS mandi_crop_prices (
                 mandi_id TEXT NOT NULL,
                 crop_id TEXT NOT NULL,
@@ -55,8 +118,9 @@ def init_db() -> None:
                 PRIMARY KEY (mandi_id, crop_id),
                 FOREIGN KEY (mandi_id) REFERENCES mandis(id),
                 FOREIGN KEY (crop_id) REFERENCES crops(id)
-            );
-
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS storages (
                 id TEXT PRIMARY KEY,
                 name_en TEXT NOT NULL,
@@ -64,8 +128,9 @@ def init_db() -> None:
                 distance_km REAL NOT NULL,
                 rent_per_qtl_month REAL NOT NULL,
                 wdra_registered INTEGER NOT NULL
-            );
-
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS slot_templates (
                 id TEXT PRIMARY KEY,
                 label_en TEXT NOT NULL,
@@ -73,8 +138,9 @@ def init_db() -> None:
                 start_hour INTEGER NOT NULL,
                 end_hour INTEGER NOT NULL,
                 default_capacity INTEGER NOT NULL
-            );
-
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS slot_baseline_loads (
                 mandi_id TEXT NOT NULL,
                 day_offset INTEGER NOT NULL,
@@ -83,8 +149,9 @@ def init_db() -> None:
                 PRIMARY KEY (mandi_id, day_offset, slot_id),
                 FOREIGN KEY (mandi_id) REFERENCES mandis(id),
                 FOREIGN KEY (slot_id) REFERENCES slot_templates(id)
-            );
-
+            )
+            """,
+            """
             CREATE TABLE IF NOT EXISTS bookings (
                 booking_id TEXT PRIMARY KEY,
                 mandi_id TEXT NOT NULL,
@@ -98,15 +165,22 @@ def init_db() -> None:
                 gate_lane TEXT NOT NULL,
                 est_wait_min INTEGER NOT NULL,
                 created_at TEXT NOT NULL,
+                user_id TEXT,
+                status TEXT NOT NULL DEFAULT 'booked',
+                checked_in_at TEXT,
                 FOREIGN KEY (mandi_id) REFERENCES mandis(id),
                 FOREIGN KEY (crop_id) REFERENCES crops(id),
                 FOREIGN KEY (slot_id) REFERENCES slot_templates(id)
-            );
-            """
-        )
+            )
+            """,
+        ]
 
-        # Seed only if crops table is empty
-        existing = conn.execute("SELECT COUNT(*) AS cnt FROM crops").fetchone()["cnt"]
+        for stmt in ddl_statements:
+            _exec(conn, stmt)
+
+        _migrate_bookings_columns(conn)
+
+        existing = _exec(conn, "SELECT COUNT(*) AS cnt FROM crops").fetchone()["cnt"]
         if existing == 0:
             crops = [
                 ("wheat", "Wheat", "गेहूं", "🌾", 2425.0, 0, 180, 0.5),
@@ -115,10 +189,7 @@ def init_db() -> None:
                 ("tomato", "Tomato", "टमाटर", "🍅", 1950.0, 1, 14, 5.5),
                 ("maize", "Maize", "मक्का", "🌽", 2225.0, 0, 150, 0.8),
             ]
-            conn.executemany(
-                "INSERT INTO crops VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                crops,
-            )
+            _exec_many(conn, "INSERT INTO crops VALUES (?, ?, ?, ?, ?, ?, ?, ?)", crops)
 
             mandis = [
                 ("mushallahpur", "Mushallahpur Bazar Samiti", "मुसल्लहपुर बाजार समिति", 4.0, 1.0, 2.0, 12.0, 4),
@@ -126,52 +197,38 @@ def init_db() -> None:
                 ("hajipur", "Hajipur Mandi", "हाजीपुर मंडी", 21.0, 0.75, 1.5, 10.0, 5),
                 ("bihta", "Bihta Mandi", "बिहटा मंडी", 30.0, 0.75, 1.5, 10.0, 4),
             ]
-            conn.executemany(
-                "INSERT INTO mandis VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                mandis,
-            )
+            _exec_many(conn, "INSERT INTO mandis VALUES (?, ?, ?, ?, ?, ?, ?, ?)", mandis)
 
             prices = [
-                # Wheat
                 ("mushallahpur", "wheat", 2380.0),
                 ("patna_city", "wheat", 2410.0),
                 ("hajipur", "wheat", 2520.0),
                 ("bihta", "wheat", 2475.0),
-                # Potato
                 ("mushallahpur", "potato", 1420.0),
                 ("patna_city", "potato", 1460.0),
                 ("hajipur", "potato", 1560.0),
                 ("bihta", "potato", 1510.0),
-                # Onion
                 ("mushallahpur", "onion", 2080.0),
                 ("patna_city", "onion", 2140.0),
                 ("hajipur", "onion", 2260.0),
                 ("bihta", "onion", 2210.0),
-                # Tomato
                 ("mushallahpur", "tomato", 1880.0),
                 ("patna_city", "tomato", 1950.0),
                 ("hajipur", "tomato", 2060.0),
                 ("bihta", "tomato", 1990.0),
-                # Maize
                 ("mushallahpur", "maize", 2160.0),
                 ("patna_city", "maize", 2210.0),
                 ("hajipur", "maize", 2310.0),
                 ("bihta", "maize", 2280.0),
             ]
-            conn.executemany(
-                "INSERT INTO mandi_crop_prices VALUES (?, ?, ?)",
-                prices,
-            )
+            _exec_many(conn, "INSERT INTO mandi_crop_prices VALUES (?, ?, ?)", prices)
 
             storages = [
                 ("shalimar", "Shalimar Cold Storage Anisabad", "शालीमार कोल्ड स्टोरेज अनीसाबाद", 4.0, 60.0, 1),
                 ("danapur", "Danapur Agri Godown", "दानापुर एग्री गोदाम", 11.0, 32.0, 1),
                 ("vaishali", "Vaishali Cold Chain Hub", "वैशाली कोल्ड चेन हब", 20.0, 58.0, 0),
             ]
-            conn.executemany(
-                "INSERT INTO storages VALUES (?, ?, ?, ?, ?, ?)",
-                storages,
-            )
+            _exec_many(conn, "INSERT INTO storages VALUES (?, ?, ?, ?, ?, ?)", storages)
 
             slot_templates = [
                 ("slot_05_08", "5:00 AM – 8:00 AM", "सुबह 5:00 – 8:00", 5, 8, 20),
@@ -179,13 +236,8 @@ def init_db() -> None:
                 ("slot_11_14", "11:00 AM – 2:00 PM", "दोपहर 11:00 – 2:00", 11, 14, 20),
                 ("slot_14_17", "2:00 PM – 5:00 PM", "दोपहर 2:00 – 5:00", 14, 17, 18),
             ]
-            conn.executemany(
-                "INSERT INTO slot_templates VALUES (?, ?, ?, ?, ?, ?)",
-                slot_templates,
-            )
+            _exec_many(conn, "INSERT INTO slot_templates VALUES (?, ?, ?, ?, ?, ?)", slot_templates)
 
-            # Baseline loads across mandis & 4 days so peak slots show Glut Risk (>=75%)
-            # while quieter slots show Low Crowd (<50%)
             baseline_loads = []
             mandi_profiles = {
                 "mushallahpur": {"slot_05_08": 11, "slot_08_11": 20, "slot_11_14": 14, "slot_14_17": 6},
@@ -199,10 +251,7 @@ def init_db() -> None:
                         adjusted = max(2, base_cnt - day_offset)
                         baseline_loads.append((mandi_id, day_offset, slot_id, adjusted))
 
-            conn.executemany(
-                "INSERT INTO slot_baseline_loads VALUES (?, ?, ?, ?)",
-                baseline_loads,
-            )
+            _exec_many(conn, "INSERT INTO slot_baseline_loads VALUES (?, ?, ?, ?)", baseline_loads)
 
         conn.commit()
     finally:
@@ -218,41 +267,66 @@ def _day_offset_for_date(arrival_date: str) -> int:
         return 0
 
 
-def get_all_crops(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM crops ORDER BY rowid").fetchall()
+def get_all_crops(conn: Any) -> List[Dict[str, Any]]:
+    order_clause = "ORDER BY id" if IS_POSTGRES else "ORDER BY rowid"
+    rows = _exec(conn, f"SELECT * FROM crops {order_clause}").fetchall()
     return [
         {
             "id": r["id"],
             "name_en": r["name_en"],
             "name_hi": r["name_hi"],
             "emoji": r["emoji"],
-            "base_price_qtl": r["base_price_qtl"],
+            "base_price_qtl": float(r["base_price_qtl"]),
             "perishable": bool(r["perishable"]),
-            "max_safe_days": r["max_safe_days"],
-            "monthly_shrinkage_pct": r["monthly_shrinkage_pct"],
+            "max_safe_days": int(r["max_safe_days"]),
+            "monthly_shrinkage_pct": float(r["monthly_shrinkage_pct"]),
         }
         for r in rows
     ]
 
 
-def get_all_mandis(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM mandis ORDER BY distance_km ASC").fetchall()
+def get_all_mandis(conn: Any) -> List[Dict[str, Any]]:
+    rows = _exec(conn, "SELECT * FROM mandis ORDER BY distance_km ASC").fetchall()
     return [dict(r) for r in rows]
 
 
-def get_all_storages(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
-    rows = conn.execute("SELECT * FROM storages ORDER BY distance_km ASC").fetchall()
+def get_all_storages(conn: Any) -> List[Dict[str, Any]]:
+    rows = _exec(conn, "SELECT * FROM storages ORDER BY distance_km ASC").fetchall()
     return [
         {
             "id": r["id"],
             "name_en": r["name_en"],
             "name_hi": r["name_hi"],
-            "distance_km": r["distance_km"],
-            "rent_per_qtl_month": r["rent_per_qtl_month"],
+            "distance_km": float(r["distance_km"]),
+            "rent_per_qtl_month": float(r["rent_per_qtl_month"]),
             "wdra_registered": bool(r["wdra_registered"]),
         }
         for r in rows
     ]
+
+
+def get_crop_by_id(conn: Any, crop_id: str) -> Optional[Dict[str, Any]]:
+    row = _exec(conn, "SELECT * FROM crops WHERE id = ?", (crop_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_mandi_by_id(conn: Any, mandi_id: str) -> Optional[Dict[str, Any]]:
+    row = _exec(conn, "SELECT * FROM mandis WHERE id = ?", (mandi_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_storage_by_id(conn: Any, storage_id: str) -> Optional[Dict[str, Any]]:
+    row = _exec(conn, "SELECT * FROM storages WHERE id = ?", (storage_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def get_mandi_crop_price(conn: Any, mandi_id: str, crop_id: str, fallback: float) -> float:
+    row = _exec(
+        conn,
+        "SELECT modal_price_qtl FROM mandi_crop_prices WHERE mandi_id = ? AND crop_id = ?",
+        (mandi_id, crop_id),
+    ).fetchone()
+    return float(row["modal_price_qtl"]) if row else float(fallback)
 
 
 def get_upcoming_dates() -> List[Dict[str, Any]]:
@@ -274,31 +348,34 @@ def get_upcoming_dates() -> List[Dict[str, Any]]:
     return result
 
 
-def get_slots_with_counts(
-    conn: sqlite3.Connection, mandi_id: str, arrival_date: str
-) -> List[Dict[str, Any]]:
+def get_slots_with_counts(conn: Any, mandi_id: str, arrival_date: str) -> List[Dict[str, Any]]:
     day_offset = _day_offset_for_date(arrival_date)
-    templates = conn.execute("SELECT * FROM slot_templates ORDER BY start_hour ASC").fetchall()
+    templates = _exec(conn, "SELECT * FROM slot_templates ORDER BY start_hour ASC").fetchall()
     slots = []
     for tpl in templates:
-        base_row = conn.execute(
+        base_row = _exec(
+            conn,
             """
             SELECT baseline_booked FROM slot_baseline_loads
             WHERE mandi_id = ? AND day_offset = ? AND slot_id = ?
             """,
             (mandi_id, day_offset, tpl["id"]),
         ).fetchone()
-        baseline_booked = base_row["baseline_booked"] if base_row else 0
+        baseline_booked = int(base_row["baseline_booked"]) if base_row else 0
 
-        user_booked = conn.execute(
-            """
-            SELECT COUNT(*) AS cnt FROM bookings
-            WHERE mandi_id = ? AND arrival_date = ? AND slot_id = ?
-            """,
-            (mandi_id, arrival_date, tpl["id"]),
-        ).fetchone()["cnt"]
+        user_booked = int(
+            _exec(
+                conn,
+                """
+                SELECT COUNT(*) AS cnt FROM bookings
+                WHERE mandi_id = ? AND arrival_date = ? AND slot_id = ?
+                  AND status != 'cancelled'
+                """,
+                (mandi_id, arrival_date, tpl["id"]),
+            ).fetchone()["cnt"]
+        )
 
-        capacity = tpl["default_capacity"]
+        capacity = int(tpl["default_capacity"])
         booked = min(capacity, baseline_booked + user_booked)
         remaining = max(0, capacity - booked)
         slots.append(
@@ -315,7 +392,7 @@ def get_slots_with_counts(
 
 
 def create_booking_atomic(
-    conn: sqlite3.Connection,
+    conn: Any,
     mandi_id: str,
     crop_id: str,
     qty_qtl: float,
@@ -326,37 +403,54 @@ def create_booking_atomic(
     vehicle_no: str,
     est_wait_min: int,
     gate_lanes: int,
+    user_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Atomically verify remaining capacity and insert booking. Returns None if slot is full."""
     day_offset = _day_offset_for_date(arrival_date)
-    conn.execute("BEGIN IMMEDIATE")
+    if not IS_POSTGRES:
+        conn.execute("BEGIN IMMEDIATE")
+
     try:
-        tpl = conn.execute(
-            "SELECT default_capacity FROM slot_templates WHERE id = ?",
-            (slot_id,),
-        ).fetchone()
+        if IS_POSTGRES:
+            tpl = _exec(
+                conn,
+                "SELECT default_capacity FROM slot_templates WHERE id = ? FOR UPDATE",
+                (slot_id,),
+            ).fetchone()
+        else:
+            tpl = _exec(
+                conn,
+                "SELECT default_capacity FROM slot_templates WHERE id = ?",
+                (slot_id,),
+            ).fetchone()
+
         if not tpl:
             conn.rollback()
             raise ValueError("Invalid slot_id")
 
-        base_row = conn.execute(
+        base_row = _exec(
+            conn,
             """
             SELECT baseline_booked FROM slot_baseline_loads
             WHERE mandi_id = ? AND day_offset = ? AND slot_id = ?
             """,
             (mandi_id, day_offset, slot_id),
         ).fetchone()
-        baseline_booked = base_row["baseline_booked"] if base_row else 0
+        baseline_booked = int(base_row["baseline_booked"]) if base_row else 0
 
-        user_booked = conn.execute(
-            """
-            SELECT COUNT(*) AS cnt FROM bookings
-            WHERE mandi_id = ? AND arrival_date = ? AND slot_id = ?
-            """,
-            (mandi_id, arrival_date, slot_id),
-        ).fetchone()["cnt"]
+        user_booked = int(
+            _exec(
+                conn,
+                """
+                SELECT COUNT(*) AS cnt FROM bookings
+                WHERE mandi_id = ? AND arrival_date = ? AND slot_id = ?
+                  AND status != 'cancelled'
+                """,
+                (mandi_id, arrival_date, slot_id),
+            ).fetchone()["cnt"]
+        )
 
-        capacity = tpl["default_capacity"]
+        capacity = int(tpl["default_capacity"])
         if baseline_booked + user_booked >= capacity:
             conn.rollback()
             return None
@@ -366,12 +460,14 @@ def create_booking_atomic(
         gate_lane = f"Gate {lane_num}"
         created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-        conn.execute(
+        _exec(
+            conn,
             """
             INSERT INTO bookings (
                 booking_id, mandi_id, crop_id, qty_qtl, arrival_date, slot_id,
-                farmer_name, phone, vehicle_no, gate_lane, est_wait_min, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                farmer_name, phone, vehicle_no, gate_lane, est_wait_min, created_at,
+                user_id, status, checked_in_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', NULL)
             """,
             (
                 booking_id,
@@ -386,6 +482,7 @@ def create_booking_atomic(
                 gate_lane,
                 est_wait_min,
                 created_at,
+                user_id,
             ),
         )
         conn.commit()
@@ -395,8 +492,9 @@ def create_booking_atomic(
         raise
 
 
-def get_booking_by_id(conn: sqlite3.Connection, booking_id: str) -> Optional[Dict[str, Any]]:
-    row = conn.execute(
+def get_booking_by_id(conn: Any, booking_id: str) -> Optional[Dict[str, Any]]:
+    row = _exec(
+        conn,
         """
         SELECT b.*,
                m.name_en AS mandi_name_en, m.name_hi AS mandi_name_hi,
@@ -413,24 +511,59 @@ def get_booking_by_id(conn: sqlite3.Connection, booking_id: str) -> Optional[Dic
     return dict(row) if row else None
 
 
-def list_bookings(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
-    rows = conn.execute(
-        """
-        SELECT b.*,
-               m.name_en AS mandi_name_en, m.name_hi AS mandi_name_hi,
-               c.name_en AS crop_name_en, c.name_hi AS crop_name_hi, c.emoji AS crop_emoji,
-               s.label_en AS slot_label_en, s.label_hi AS slot_label_hi
-        FROM bookings b
-        JOIN mandis m ON b.mandi_id = m.id
-        JOIN crops c ON b.crop_id = c.id
-        JOIN slot_templates s ON b.slot_id = s.id
-        ORDER BY b.created_at DESC
-        """
-    ).fetchall()
+def list_bookings(conn: Any, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    if user_id:
+        rows = _exec(
+            conn,
+            """
+            SELECT b.*,
+                   m.name_en AS mandi_name_en, m.name_hi AS mandi_name_hi,
+                   c.name_en AS crop_name_en, c.name_hi AS crop_name_hi, c.emoji AS crop_emoji,
+                   s.label_en AS slot_label_en, s.label_hi AS slot_label_hi
+            FROM bookings b
+            JOIN mandis m ON b.mandi_id = m.id
+            JOIN crops c ON b.crop_id = c.id
+            JOIN slot_templates s ON b.slot_id = s.id
+            WHERE b.user_id = ? AND b.status != 'cancelled'
+            ORDER BY b.created_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    else:
+        rows = _exec(
+            conn,
+            """
+            SELECT b.*,
+                   m.name_en AS mandi_name_en, m.name_hi AS mandi_name_hi,
+                   c.name_en AS crop_name_en, c.name_hi AS crop_name_hi, c.emoji AS crop_emoji,
+                   s.label_en AS slot_label_en, s.label_hi AS slot_label_hi
+            FROM bookings b
+            JOIN mandis m ON b.mandi_id = m.id
+            JOIN crops c ON b.crop_id = c.id
+            JOIN slot_templates s ON b.slot_id = s.id
+            WHERE b.status != 'cancelled'
+            ORDER BY b.created_at DESC
+            """,
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
-def delete_booking_by_id(conn: sqlite3.Connection, booking_id: str) -> bool:
-    cur = conn.execute("DELETE FROM bookings WHERE booking_id = ?", (booking_id,))
+def delete_booking_by_id(
+    conn: Any, booking_id: str, user_id: Optional[str] = None
+) -> str:
+    """Delete a booking (verifying ownership if both user_id and booking.user_id exist).
+    Returns: 'deleted' | 'not_found' | 'forbidden'
+    """
+    existing = _exec(
+        conn, "SELECT booking_id, user_id FROM bookings WHERE booking_id = ?", (booking_id,)
+    ).fetchone()
+    if not existing:
+        return "not_found"
+
+    owner_id = existing["user_id"]
+    if owner_id and user_id and owner_id != user_id:
+        return "forbidden"
+
+    _exec(conn, "DELETE FROM bookings WHERE booking_id = ?", (booking_id,))
     conn.commit()
-    return cur.rowcount > 0
+    return "deleted"

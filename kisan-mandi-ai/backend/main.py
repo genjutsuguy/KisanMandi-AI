@@ -4,12 +4,13 @@ import os
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from .auth import get_optional_user
 from .calculators import (
     TRANSPORT_MODES,
     classify_slot,
@@ -18,12 +19,17 @@ from .calculators import (
 )
 from .database import (
     create_booking_atomic,
+    db_engine_label,
     delete_booking_by_id,
     get_all_crops,
     get_all_mandis,
     get_all_storages,
     get_connection,
+    get_crop_by_id,
+    get_mandi_by_id,
+    get_mandi_crop_price,
     get_slots_with_counts,
+    get_storage_by_id,
     get_upcoming_dates,
     init_db,
     list_bookings,
@@ -44,6 +50,7 @@ from .schemas import (
 )
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+REQUIRE_AUTH = os.environ.get("REQUIRE_AUTH", "false").lower() == "true"
 
 
 @asynccontextmanager
@@ -54,12 +61,15 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="KisanMandi AI API",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
 if os.environ.get("VERCEL"):
-    init_db()
+    try:
+        init_db()
+    except Exception as exc:
+        print(f"[init_db warning] {exc}")
 
 app.add_middleware(
     CORSMiddleware,
@@ -74,8 +84,13 @@ app.add_middleware(
 def health_check() -> HealthResponse:
     conn = get_connection()
     try:
-        conn.execute("SELECT 1").fetchone()
-        return HealthResponse(status="ok", region="Patna, Bihar (Demo)", database="connected")
+        cur = conn.cursor() if hasattr(conn, "cursor") else conn
+        cur.execute("SELECT 1").fetchone()
+        return HealthResponse(
+            status="ok",
+            region="Patna, Bihar (Demo)",
+            database=db_engine_label(),
+        )
     finally:
         conn.close()
 
@@ -111,7 +126,7 @@ def compare_mandis(
 
     conn = get_connection()
     try:
-        crop_row = conn.execute("SELECT * FROM crops WHERE id = ?", (crop_id,)).fetchone()
+        crop_row = get_crop_by_id(conn, crop_id)
         if not crop_row:
             raise HTTPException(status_code=404, detail=f"Crop '{crop_id}' not found.")
 
@@ -120,10 +135,10 @@ def compare_mandis(
             name_en=crop_row["name_en"],
             name_hi=crop_row["name_hi"],
             emoji=crop_row["emoji"],
-            base_price_qtl=crop_row["base_price_qtl"],
+            base_price_qtl=float(crop_row["base_price_qtl"]),
             perishable=bool(crop_row["perishable"]),
-            max_safe_days=crop_row["max_safe_days"],
-            monthly_shrinkage_pct=crop_row["monthly_shrinkage_pct"],
+            max_safe_days=int(crop_row["max_safe_days"]),
+            monthly_shrinkage_pct=float(crop_row["monthly_shrinkage_pct"]),
         )
 
         mandis = get_all_mandis(conn)
@@ -131,23 +146,18 @@ def compare_mandis(
         items: List[MandiCompareItem] = []
 
         for m in mandis:
-            price_row = conn.execute(
-                "SELECT modal_price_qtl FROM mandi_crop_prices WHERE mandi_id = ? AND crop_id = ?",
-                (m["id"], crop_id),
-            ).fetchone()
-            modal_price = price_row["modal_price_qtl"] if price_row else crop.base_price_qtl
+            modal_price = get_mandi_crop_price(conn, m["id"], crop_id, crop.base_price_qtl)
 
             gross, freight, fees, net = compute_mandi_net(
                 modal_price_qtl=modal_price,
                 qty_qtl=qty,
-                distance_km=m["distance_km"],
-                mandi_fee_pct=m["mandi_fee_pct"],
-                commission_pct=m["commission_pct"],
-                unloading_per_qtl=m["unloading_per_qtl"],
+                distance_km=float(m["distance_km"]),
+                mandi_fee_pct=float(m["mandi_fee_pct"]),
+                commission_pct=float(m["commission_pct"]),
+                unloading_per_qtl=float(m["unloading_per_qtl"]),
                 transport=transport,
             )
 
-            # Use morning peak/overall slot average for mandi crowd status
             slots = get_slots_with_counts(conn, m["id"], today_str)
             total_booked = sum(s["booked"] for s in slots)
             total_cap = sum(s["capacity"] for s in slots)
@@ -158,7 +168,7 @@ def compare_mandis(
                     mandi_id=m["id"],
                     name_en=m["name_en"],
                     name_hi=m["name_hi"],
-                    distance_km=m["distance_km"],
+                    distance_km=float(m["distance_km"]),
                     modal_price_qtl=modal_price,
                     gross_revenue=gross,
                     freight_cost=freight,
@@ -202,7 +212,7 @@ def get_mandi_slots(
 
     conn = get_connection()
     try:
-        mandi = conn.execute("SELECT * FROM mandis WHERE id = ?", (mandi_id,)).fetchone()
+        mandi = get_mandi_by_id(conn, mandi_id)
         if not mandi:
             raise HTTPException(status_code=404, detail=f"Mandi '{mandi_id}' not found.")
 
@@ -244,7 +254,13 @@ def get_mandi_slots(
 
 
 @app.post("/api/bookings", response_model=BookingOut, status_code=201)
-def create_booking(payload: BookingCreate) -> BookingOut:
+def create_booking(
+    payload: BookingCreate,
+    user_id: Optional[str] = Depends(get_optional_user),
+) -> BookingOut:
+    if REQUIRE_AUTH and not user_id:
+        raise HTTPException(status_code=401, detail="Please sign in to book a slot.")
+
     try:
         date.fromisoformat(payload.arrival_date)
     except ValueError as exc:
@@ -252,11 +268,11 @@ def create_booking(payload: BookingCreate) -> BookingOut:
 
     conn = get_connection()
     try:
-        mandi = conn.execute("SELECT * FROM mandis WHERE id = ?", (payload.mandi_id,)).fetchone()
+        mandi = get_mandi_by_id(conn, payload.mandi_id)
         if not mandi:
             raise HTTPException(status_code=404, detail=f"Mandi '{payload.mandi_id}' not found.")
 
-        crop = conn.execute("SELECT id FROM crops WHERE id = ?", (payload.crop_id,)).fetchone()
+        crop = get_crop_by_id(conn, payload.crop_id)
         if not crop:
             raise HTTPException(status_code=404, detail=f"Crop '{payload.crop_id}' not found.")
 
@@ -278,7 +294,8 @@ def create_booking(payload: BookingCreate) -> BookingOut:
             phone=payload.phone,
             vehicle_no=payload.vehicle_no or "",
             est_wait_min=est_wait,
-            gate_lanes=mandi["gate_lanes"],
+            gate_lanes=int(mandi["gate_lanes"]),
+            user_id=user_id,
         )
         if booking is None:
             raise HTTPException(
@@ -291,22 +308,35 @@ def create_booking(payload: BookingCreate) -> BookingOut:
 
 
 @app.get("/api/bookings", response_model=List[BookingOut])
-def get_bookings() -> List[BookingOut]:
+def get_bookings(
+    user_id: Optional[str] = Depends(get_optional_user),
+) -> List[BookingOut]:
+    if REQUIRE_AUTH and not user_id:
+        raise HTTPException(status_code=401, detail="Please sign in to view your passes.")
+
     conn = get_connection()
     try:
-        rows = list_bookings(conn)
+        rows = list_bookings(conn, user_id=user_id)
         return [BookingOut(**r) for r in rows]
     finally:
         conn.close()
 
 
 @app.delete("/api/bookings/{booking_id}")
-def cancel_booking(booking_id: str) -> dict:
+def cancel_booking(
+    booking_id: str,
+    user_id: Optional[str] = Depends(get_optional_user),
+) -> dict:
+    if REQUIRE_AUTH and not user_id:
+        raise HTTPException(status_code=401, detail="Please sign in to cancel a pass.")
+
     conn = get_connection()
     try:
-        deleted = delete_booking_by_id(conn, booking_id)
-        if not deleted:
+        result = delete_booking_by_id(conn, booking_id, user_id=user_id)
+        if result == "not_found":
             raise HTTPException(status_code=404, detail=f"Booking '{booking_id}' not found.")
+        if result == "forbidden":
+            raise HTTPException(status_code=403, detail="You can only cancel your own gate pass.")
         return {"status": "cancelled", "booking_id": booking_id}
     finally:
         conn.close()
@@ -316,11 +346,11 @@ def cancel_booking(booking_id: str) -> dict:
 def storage_evaluation(payload: StorageEvalRequest) -> StorageEvalResponse:
     conn = get_connection()
     try:
-        crop_row = conn.execute("SELECT * FROM crops WHERE id = ?", (payload.crop_id,)).fetchone()
+        crop_row = get_crop_by_id(conn, payload.crop_id)
         if not crop_row:
             raise HTTPException(status_code=404, detail=f"Crop '{payload.crop_id}' not found.")
 
-        storage_row = conn.execute("SELECT * FROM storages WHERE id = ?", (payload.storage_id,)).fetchone()
+        storage_row = get_storage_by_id(conn, payload.storage_id)
         if not storage_row:
             raise HTTPException(status_code=404, detail=f"Storage '{payload.storage_id}' not found.")
 
@@ -329,17 +359,17 @@ def storage_evaluation(payload: StorageEvalRequest) -> StorageEvalResponse:
             name_en=crop_row["name_en"],
             name_hi=crop_row["name_hi"],
             emoji=crop_row["emoji"],
-            base_price_qtl=crop_row["base_price_qtl"],
+            base_price_qtl=float(crop_row["base_price_qtl"]),
             perishable=bool(crop_row["perishable"]),
-            max_safe_days=crop_row["max_safe_days"],
-            monthly_shrinkage_pct=crop_row["monthly_shrinkage_pct"],
+            max_safe_days=int(crop_row["max_safe_days"]),
+            monthly_shrinkage_pct=float(crop_row["monthly_shrinkage_pct"]),
         )
         storage = StorageOut(
             id=storage_row["id"],
             name_en=storage_row["name_en"],
             name_hi=storage_row["name_hi"],
-            distance_km=storage_row["distance_km"],
-            rent_per_qtl_month=storage_row["rent_per_qtl_month"],
+            distance_km=float(storage_row["distance_km"]),
+            rent_per_qtl_month=float(storage_row["rent_per_qtl_month"]),
             wdra_registered=bool(storage_row["wdra_registered"]),
         )
 
