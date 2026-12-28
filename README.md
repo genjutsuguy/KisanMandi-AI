@@ -1,6 +1,6 @@
 # KisanMandi AI
 
-A simple web app to help farmers skip long mandi gate queues, check which nearby mandi actually pays the most *after* transport and fees, and figure out whether to sell today or wait in cold storage.
+A  web app to help farmers skip long mandi gate queues, check which nearby mandi actually pays the most *after* transport and fees, and figure out whether to sell today or wait in cold storage.
 
 Live: [kisan-mandi-ai.vercel.app](https://kisan-mandi-ai.vercel.app)  
 Repo: [github.com/Ashmitaman/KisanMandi-AI](https://github.com/Ashmitaman/KisanMandi-AI)
