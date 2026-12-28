@@ -18,13 +18,7 @@ Repo: [github.com/Ashmitaman/KisanMandi-AI](https://github.com/Ashmitaman/KisanM
 - Backend: Python (FastAPI), Pydantic, SQLite
 - Hosting: Vercel
 
-## Demo data (Patna region)
 
-Everything runs on seeded demo data right now:
-
-- **Crops:** Wheat, Potato, Onion, Tomato, Maize
-- **Mandis:** Mushallahpur Bazar Samiti (4 km), Patna City Market Yard (12 km), Hajipur Mandi (21 km), Bihta Mandi (30 km)
-- **Storages:** Shalimar Cold Storage Anisabad (4 km, WDRA), Danapur Agri Godown (11 km, WDRA), Vaishali Cold Chain Hub (20 km)
 
 ## Folder layout
 
