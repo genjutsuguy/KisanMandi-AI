@@ -400,7 +400,7 @@
     selectedDate: '',
     selectedSlotId: 'slot_08_11',
     slotsData: null,
-    bookings: [], // Session-only display: resets to 0 on every page refresh
+    bookings: [],
     compareData: null,
     storageData: null,
     selectedStorageId: 'shalimar',
@@ -1000,6 +1000,10 @@
   /* ==================== TOOL 01: SLOTS & BOOKINGS ==================== */
   async function loadSlots() {
     if (!state.selectedMandiId || !state.selectedDate) return;
+    const grid = $('slot-cards-grid');
+    if (grid) {
+      grid.innerHTML = `<p style="margin:0;padding:14px;color:var(--text-muted);font-weight:700;">${state.lang === 'hi' ? 'समय स्लॉट लोड हो रहे हैं…' : 'Loading time slots…'}</p>`;
+    }
     try {
       const data = await apiFetch(
         `/api/slots?mandi_id=${encodeURIComponent(state.selectedMandiId)}&date=${encodeURIComponent(state.selectedDate)}`
@@ -1152,7 +1156,25 @@
   function openGatePassModal(booking) {
     state.activeModalBooking = booking;
     $('modal-pass-title').textContent = booking.booking_id;
-    $('modal-qr-svg').innerHTML = generateQrSvg(booking.booking_id);
+
+    // Render a real scannable ISO QR code (falls back to SVG only if offline)
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&ecc=M&data=${encodeURIComponent(booking.booking_id)}`;
+    const qrBox = $('modal-qr-svg');
+    const img = document.createElement('img');
+    img.src = qrUrl;
+    img.alt = `QR Code for ${booking.booking_id}`;
+    img.width = 116;
+    img.height = 116;
+    img.style.width = '100%';
+    img.style.height = '100%';
+    img.style.display = 'block';
+    img.style.borderRadius = '6px';
+    img.style.imageRendering = 'pixelated';
+    img.onerror = () => {
+      qrBox.innerHTML = generateQrSvg(booking.booking_id);
+    };
+    qrBox.innerHTML = '';
+    qrBox.appendChild(img);
 
     const mandiName = state.lang === 'hi' ? booking.mandi_name_hi : booking.mandi_name_en;
     const cropName = state.lang === 'hi' ? booking.crop_name_hi : booking.crop_name_en;
@@ -1731,7 +1753,6 @@
     state.selectedDate = date;
     state.selectedSlotId = slotId;
 
-    // Add only this session's newly issued pass to the UI list
     state.bookings = [created, ...state.bookings.filter((b) => b.booking_id !== created.booking_id)];
     syncBookingsUI();
 
@@ -2120,7 +2141,6 @@
   function bindEvents() {
     $('brand-home-btn').addEventListener('click', () => switchView('home'));
 
-    // Top-left Quick Rail: Profile (Clerk) + Issued Gate Passes
     $('profile-auth-btn').addEventListener('click', openClerkAuth);
     $('rail-passes-btn').addEventListener('click', openPassesDrawer);
     $('passes-drawer-close-btn').addEventListener('click', closePassesDrawer);
@@ -2130,7 +2150,6 @@
       switchView('slot');
     });
 
-    // What is KisanMandi AI Demo Modal
     $('open-demo-btn').addEventListener('click', openDemoModal);
     $('demo-close-btn').addEventListener('click', closeDemoModal);
     $('demo-backdrop').addEventListener('click', closeDemoModal);
@@ -2173,7 +2192,6 @@
       });
     });
 
-    // MandiMitra AI Assistant
     $('open-assistant-btn').addEventListener('click', openAssistant);
     $('ai-close-btn').addEventListener('click', closeAssistant);
     $('ai-drawer-backdrop').addEventListener('click', closeAssistant);
@@ -2223,7 +2241,6 @@
       applyTranslations();
     });
 
-    // Tool 01 controls
     $('slot-mandi-select').addEventListener('change', (e) => {
       state.selectedMandiId = e.target.value;
       updateContextDisplays();
@@ -2315,7 +2332,6 @@
       }
     });
 
-    // Modal controls
     $('close-modal-btn').addEventListener('click', closeGatePassModal);
     $('done-modal-btn').addEventListener('click', closeGatePassModal);
     $('gate-pass-modal').addEventListener('click', (e) => {
@@ -2346,7 +2362,6 @@
       }
     });
 
-    // Tool 02 controls
     $('compare-qty-input').addEventListener('input', (e) => {
       const val = Number(e.target.value);
       if (Number.isFinite(val) && val > 0 && val <= 2000) {
@@ -2377,7 +2392,6 @@
       }
     });
 
-    // Tool 03 controls
     $('storage-crop-select').addEventListener('change', (e) => {
       state.selectedCropId = e.target.value;
       populateConfigDropdowns();
@@ -2448,6 +2462,8 @@
 
     bindEvents();
     syncBookingsUI();
+    // Start hero typewriter immediately instead of waiting on /api/config
+    startHeroTypewriter();
     initClerk();
     try {
       const cfg = await apiFetch('/api/config');
@@ -2457,7 +2473,8 @@
       if (cfg.crops.length > 0) state.selectedCropId = cfg.crops[0].id;
       if (cfg.storages.length > 0) state.selectedStorageId = cfg.storages[0].id;
 
-      applyTranslations();
+      populateConfigDropdowns();
+      updateContextDisplays();
     } catch (err) {
       showToast(err.message || 'Unable to connect to backend.', true);
     }
