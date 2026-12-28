@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import secrets
 import sqlite3
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -16,6 +18,14 @@ DB_PATH = (
     else Path(__file__).resolve().parent / "kisan_mandi.db"
 )
 
+_LOCK = threading.Lock()
+_SHARED_PG_CONN: Any = None
+_INIT_DONE = False
+
+# In-memory TTL cache for static reference tables (crops, mandis, storages, prices)
+_REF_TTL_SEC = 300.0
+_REF_CACHE: Dict[str, Any] = {"ts": 0.0}
+
 
 def db_engine_label() -> str:
     return "postgres (neon)" if IS_POSTGRES else "sqlite (local)"
@@ -27,16 +37,64 @@ def _ph(sql: str) -> str:
 
 
 def get_connection() -> Any:
+    """Return a reusable Postgres connection (or fresh SQLite connection)."""
+    global _SHARED_PG_CONN
     if IS_POSTGRES:
         import psycopg
         from psycopg.rows import dict_row
 
-        return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+        with _LOCK:
+            if _SHARED_PG_CONN is not None:
+                is_closed = getattr(_SHARED_PG_CONN, "closed", True)
+                is_broken = getattr(_SHARED_PG_CONN, "broken", False)
+                if not is_closed and not is_broken:
+                    return _SHARED_PG_CONN
+                try:
+                    _SHARED_PG_CONN.close()
+                except Exception:
+                    pass
+                _SHARED_PG_CONN = None
+
+            _SHARED_PG_CONN = psycopg.connect(
+                DATABASE_URL,
+                row_factory=dict_row,
+                connect_timeout=10,
+                prepare_threshold=None,
+            )
+            return _SHARED_PG_CONN
 
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
+
+
+def release_connection(conn: Any, had_error: bool = False) -> None:
+    """Keep warm Postgres connection alive; close SQLite or broken connections."""
+    global _SHARED_PG_CONN
+    if IS_POSTGRES:
+        if conn is None:
+            return
+        try:
+            if had_error or getattr(conn, "broken", False):
+                conn.rollback()
+            else:
+                # End any open read transaction cleanly so locks are never held
+                conn.commit()
+        except Exception:
+            with _LOCK:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                if _SHARED_PG_CONN is conn:
+                    _SHARED_PG_CONN = None
+        return
+
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 
 def _exec(conn: Any, sql: str, params: tuple = ()) -> Any:
@@ -58,7 +116,7 @@ def _exec_many(conn: Any, sql: str, rows: List[tuple]) -> None:
 
 
 def _migrate_bookings_columns(conn: Any) -> None:
-    """Ensure new Upgrade 1/2 columns exist on pre-existing tables."""
+    """Ensure Upgrade 1/2 columns exist on pre-existing tables."""
     alters_pg = [
         "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS user_id TEXT;",
         "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'booked';",
@@ -83,8 +141,23 @@ def _migrate_bookings_columns(conn: Any) -> None:
 
 
 def init_db() -> None:
+    global _INIT_DONE
+    if _INIT_DONE:
+        return
+
     conn = get_connection()
+    had_error = False
     try:
+        # Fast-path: if Postgres tables are already created and seeded, skip all DDL
+        if IS_POSTGRES:
+            try:
+                cnt = _exec(conn, "SELECT COUNT(*) AS cnt FROM crops").fetchone()["cnt"]
+                if cnt > 0:
+                    _INIT_DONE = True
+                    return
+            except Exception:
+                conn.rollback()
+
         ddl_statements = [
             """
             CREATE TABLE IF NOT EXISTS crops (
@@ -254,8 +327,70 @@ def init_db() -> None:
             _exec_many(conn, "INSERT INTO slot_baseline_loads VALUES (?, ?, ?, ?)", baseline_loads)
 
         conn.commit()
+        _INIT_DONE = True
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
+
+
+def _ensure_ref_cache(conn: Any) -> Dict[str, Any]:
+    now = time.monotonic()
+    if _REF_CACHE.get("ts", 0.0) > 0 and (now - _REF_CACHE["ts"]) < _REF_TTL_SEC:
+        return _REF_CACHE
+
+    order_clause = "ORDER BY id" if IS_POSTGRES else "ORDER BY rowid"
+    crop_rows = _exec(conn, f"SELECT * FROM crops {order_clause}").fetchall()
+    crops = [
+        {
+            "id": r["id"],
+            "name_en": r["name_en"],
+            "name_hi": r["name_hi"],
+            "emoji": r["emoji"],
+            "base_price_qtl": float(r["base_price_qtl"]),
+            "perishable": bool(r["perishable"]),
+            "max_safe_days": int(r["max_safe_days"]),
+            "monthly_shrinkage_pct": float(r["monthly_shrinkage_pct"]),
+        }
+        for r in crop_rows
+    ]
+    mandi_rows = _exec(conn, "SELECT * FROM mandis ORDER BY distance_km ASC").fetchall()
+    mandis = [dict(r) for r in mandi_rows]
+
+    storage_rows = _exec(conn, "SELECT * FROM storages ORDER BY distance_km ASC").fetchall()
+    storages = [
+        {
+            "id": r["id"],
+            "name_en": r["name_en"],
+            "name_hi": r["name_hi"],
+            "distance_km": float(r["distance_km"]),
+            "rent_per_qtl_month": float(r["rent_per_qtl_month"]),
+            "wdra_registered": bool(r["wdra_registered"]),
+        }
+        for r in storage_rows
+    ]
+
+    price_rows = _exec(conn, "SELECT mandi_id, crop_id, modal_price_qtl FROM mandi_crop_prices").fetchall()
+    prices = {
+        (r["mandi_id"], r["crop_id"]): float(r["modal_price_qtl"])
+        for r in price_rows
+    }
+
+    _REF_CACHE.clear()
+    _REF_CACHE.update(
+        {
+            "ts": now,
+            "crops": crops,
+            "crops_by_id": {c["id"]: c for c in crops},
+            "mandis": mandis,
+            "mandis_by_id": {m["id"]: m for m in mandis},
+            "storages": storages,
+            "storages_by_id": {s["id"]: s for s in storages},
+            "prices": prices,
+        }
+    )
+    return _REF_CACHE
 
 
 def _day_offset_for_date(arrival_date: str) -> int:
@@ -268,65 +403,31 @@ def _day_offset_for_date(arrival_date: str) -> int:
 
 
 def get_all_crops(conn: Any) -> List[Dict[str, Any]]:
-    order_clause = "ORDER BY id" if IS_POSTGRES else "ORDER BY rowid"
-    rows = _exec(conn, f"SELECT * FROM crops {order_clause}").fetchall()
-    return [
-        {
-            "id": r["id"],
-            "name_en": r["name_en"],
-            "name_hi": r["name_hi"],
-            "emoji": r["emoji"],
-            "base_price_qtl": float(r["base_price_qtl"]),
-            "perishable": bool(r["perishable"]),
-            "max_safe_days": int(r["max_safe_days"]),
-            "monthly_shrinkage_pct": float(r["monthly_shrinkage_pct"]),
-        }
-        for r in rows
-    ]
+    return _ensure_ref_cache(conn)["crops"]
 
 
 def get_all_mandis(conn: Any) -> List[Dict[str, Any]]:
-    rows = _exec(conn, "SELECT * FROM mandis ORDER BY distance_km ASC").fetchall()
-    return [dict(r) for r in rows]
+    return _ensure_ref_cache(conn)["mandis"]
 
 
 def get_all_storages(conn: Any) -> List[Dict[str, Any]]:
-    rows = _exec(conn, "SELECT * FROM storages ORDER BY distance_km ASC").fetchall()
-    return [
-        {
-            "id": r["id"],
-            "name_en": r["name_en"],
-            "name_hi": r["name_hi"],
-            "distance_km": float(r["distance_km"]),
-            "rent_per_qtl_month": float(r["rent_per_qtl_month"]),
-            "wdra_registered": bool(r["wdra_registered"]),
-        }
-        for r in rows
-    ]
+    return _ensure_ref_cache(conn)["storages"]
 
 
 def get_crop_by_id(conn: Any, crop_id: str) -> Optional[Dict[str, Any]]:
-    row = _exec(conn, "SELECT * FROM crops WHERE id = ?", (crop_id,)).fetchone()
-    return dict(row) if row else None
+    return _ensure_ref_cache(conn)["crops_by_id"].get(crop_id)
 
 
 def get_mandi_by_id(conn: Any, mandi_id: str) -> Optional[Dict[str, Any]]:
-    row = _exec(conn, "SELECT * FROM mandis WHERE id = ?", (mandi_id,)).fetchone()
-    return dict(row) if row else None
+    return _ensure_ref_cache(conn)["mandis_by_id"].get(mandi_id)
 
 
 def get_storage_by_id(conn: Any, storage_id: str) -> Optional[Dict[str, Any]]:
-    row = _exec(conn, "SELECT * FROM storages WHERE id = ?", (storage_id,)).fetchone()
-    return dict(row) if row else None
+    return _ensure_ref_cache(conn)["storages_by_id"].get(storage_id)
 
 
 def get_mandi_crop_price(conn: Any, mandi_id: str, crop_id: str, fallback: float) -> float:
-    row = _exec(
-        conn,
-        "SELECT modal_price_qtl FROM mandi_crop_prices WHERE mandi_id = ? AND crop_id = ?",
-        (mandi_id, crop_id),
-    ).fetchone()
-    return float(row["modal_price_qtl"]) if row else float(fallback)
+    return _ensure_ref_cache(conn)["prices"].get((mandi_id, crop_id), float(fallback))
 
 
 def get_upcoming_dates() -> List[Dict[str, Any]]:
@@ -349,46 +450,77 @@ def get_upcoming_dates() -> List[Dict[str, Any]]:
 
 
 def get_slots_with_counts(conn: Any, mandi_id: str, arrival_date: str) -> List[Dict[str, Any]]:
+    """Fetch all slot occupancies for a mandi & date in ONE single SQL query."""
     day_offset = _day_offset_for_date(arrival_date)
-    templates = _exec(conn, "SELECT * FROM slot_templates ORDER BY start_hour ASC").fetchall()
+    rows = _exec(
+        conn,
+        """
+        SELECT t.id AS slot_id,
+               t.label_en,
+               t.label_hi,
+               t.default_capacity AS capacity,
+               COALESCE(bl.baseline_booked, 0) AS baseline_booked,
+               COUNT(b.booking_id) AS user_booked
+        FROM slot_templates t
+        LEFT JOIN slot_baseline_loads bl
+          ON bl.slot_id = t.id AND bl.mandi_id = ? AND bl.day_offset = ?
+        LEFT JOIN bookings b
+          ON b.slot_id = t.id AND b.mandi_id = ? AND b.arrival_date = ? AND b.status != 'cancelled'
+        GROUP BY t.id, t.label_en, t.label_hi, t.default_capacity, t.start_hour, bl.baseline_booked
+        ORDER BY t.start_hour ASC
+        """,
+        (mandi_id, day_offset, mandi_id, arrival_date),
+    ).fetchall()
+
     slots = []
-    for tpl in templates:
-        base_row = _exec(
-            conn,
-            """
-            SELECT baseline_booked FROM slot_baseline_loads
-            WHERE mandi_id = ? AND day_offset = ? AND slot_id = ?
-            """,
-            (mandi_id, day_offset, tpl["id"]),
-        ).fetchone()
-        baseline_booked = int(base_row["baseline_booked"]) if base_row else 0
-
-        user_booked = int(
-            _exec(
-                conn,
-                """
-                SELECT COUNT(*) AS cnt FROM bookings
-                WHERE mandi_id = ? AND arrival_date = ? AND slot_id = ?
-                  AND status != 'cancelled'
-                """,
-                (mandi_id, arrival_date, tpl["id"]),
-            ).fetchone()["cnt"]
-        )
-
-        capacity = int(tpl["default_capacity"])
-        booked = min(capacity, baseline_booked + user_booked)
+    for r in rows:
+        capacity = int(r["capacity"])
+        booked = min(capacity, int(r["baseline_booked"]) + int(r["user_booked"]))
         remaining = max(0, capacity - booked)
         slots.append(
             {
-                "slot_id": tpl["id"],
-                "label_en": tpl["label_en"],
-                "label_hi": tpl["label_hi"],
+                "slot_id": r["slot_id"],
+                "label_en": r["label_en"],
+                "label_hi": r["label_hi"],
                 "booked": booked,
                 "capacity": capacity,
                 "remaining": remaining,
             }
         )
     return slots
+
+
+def get_all_mandi_occupancy_totals(conn: Any, arrival_date: str) -> Dict[str, tuple[int, int]]:
+    """Return {mandi_id: (total_booked, total_capacity)} for all mandis in ONE query."""
+    day_offset = _day_offset_for_date(arrival_date)
+    rows = _exec(
+        conn,
+        """
+        SELECT m.id AS mandi_id,
+               t.default_capacity AS capacity,
+               COALESCE(bl.baseline_booked, 0) AS baseline_booked,
+               COUNT(b.booking_id) AS user_booked
+        FROM mandis m
+        CROSS JOIN slot_templates t
+        LEFT JOIN slot_baseline_loads bl
+          ON bl.mandi_id = m.id AND bl.slot_id = t.id AND bl.day_offset = ?
+        LEFT JOIN bookings b
+          ON b.mandi_id = m.id AND b.slot_id = t.id AND b.arrival_date = ? AND b.status != 'cancelled'
+        GROUP BY m.id, t.id, t.default_capacity, bl.baseline_booked
+        """,
+        (day_offset, arrival_date),
+    ).fetchall()
+
+    totals: Dict[str, List[int]] = {}
+    for r in rows:
+        mid = r["mandi_id"]
+        cap = int(r["capacity"])
+        bk = min(cap, int(r["baseline_booked"]) + int(r["user_booked"]))
+        if mid not in totals:
+            totals[mid] = [0, 0]
+        totals[mid][0] += bk
+        totals[mid][1] += cap
+    return {k: (v[0], v[1]) for k, v in totals.items()}
 
 
 def create_booking_atomic(
@@ -411,18 +543,12 @@ def create_booking_atomic(
         conn.execute("BEGIN IMMEDIATE")
 
     try:
-        if IS_POSTGRES:
-            tpl = _exec(
-                conn,
-                "SELECT default_capacity FROM slot_templates WHERE id = ? FOR UPDATE",
-                (slot_id,),
-            ).fetchone()
-        else:
-            tpl = _exec(
-                conn,
-                "SELECT default_capacity FROM slot_templates WHERE id = ?",
-                (slot_id,),
-            ).fetchone()
+        lock_clause = "FOR UPDATE" if IS_POSTGRES else ""
+        tpl = _exec(
+            conn,
+            f"SELECT default_capacity FROM slot_templates WHERE id = ? {lock_clause}",
+            (slot_id,),
+        ).fetchone()
 
         if not tpl:
             conn.rollback()
@@ -551,9 +677,6 @@ def list_bookings(conn: Any, user_id: Optional[str] = None) -> List[Dict[str, An
 def delete_booking_by_id(
     conn: Any, booking_id: str, user_id: Optional[str] = None
 ) -> str:
-    """Delete a booking (verifying ownership if both user_id and booking.user_id exist).
-    Returns: 'deleted' | 'not_found' | 'forbidden'
-    """
     existing = _exec(
         conn, "SELECT booking_id, user_id FROM bookings WHERE booking_id = ?", (booking_id,)
     ).fetchone()
@@ -567,16 +690,18 @@ def delete_booking_by_id(
     _exec(conn, "DELETE FROM bookings WHERE booking_id = ?", (booking_id,))
     conn.commit()
     return "deleted"
+
+
 def checkin_booking(conn: Any, booking_id: str) -> tuple[str, Optional[Dict[str, Any]]]:
     code = booking_id.strip().upper()
-    row = _exec(conn, "SELECT status FROM bookings WHERE booking_id = ?", (code,)).fetchone()
+    row = get_booking_by_id(conn, code)
     if not row:
         return "not_found", None
     status = row["status"]
     if status == "checked_in":
-        return "already_checked_in", get_booking_by_id(conn, code)
+        return "already_checked_in", row
     if status == "cancelled":
-        return "cancelled", get_booking_by_id(conn, code)
+        return "cancelled", row
     checked_in_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     _exec(
         conn,
@@ -584,7 +709,9 @@ def checkin_booking(conn: Any, booking_id: str) -> tuple[str, Optional[Dict[str,
         (checked_in_at, code),
     )
     conn.commit()
-    return "ok", get_booking_by_id(conn, code)
+    row["status"] = "checked_in"
+    row["checked_in_at"] = checked_in_at
+    return "ok", row
 
 
 def get_gate_queue(conn: Any, mandi_id: str, arrival_date: str) -> Dict[str, Any]:

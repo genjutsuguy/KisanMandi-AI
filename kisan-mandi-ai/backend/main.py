@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +24,7 @@ from .database import (
     db_engine_label,
     delete_booking_by_id,
     get_all_crops,
+    get_all_mandi_occupancy_totals,
     get_all_mandis,
     get_all_storages,
     get_connection,
@@ -36,6 +37,7 @@ from .database import (
     get_upcoming_dates,
     init_db,
     list_bookings,
+    release_connection,
 )
 from .schemas import (
     BookingCreate,
@@ -68,7 +70,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="KisanMandi AI API",
-    version="1.2.0",
+    version="1.2.1",
     lifespan=lifespan,
 )
 
@@ -87,19 +89,22 @@ app.add_middleware(
 )
 
 
+@app.middleware("http")
+async def add_static_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/assets/") or path.endswith((".css", ".js", ".jpg", ".png", ".svg")):
+        response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
 @app.get("/api/health", response_model=HealthResponse)
 def health_check() -> HealthResponse:
-    conn = get_connection()
-    try:
-        cur = conn.cursor() if hasattr(conn, "cursor") else conn
-        cur.execute("SELECT 1").fetchone()
-        return HealthResponse(
-            status="ok",
-            region="Patna, Bihar (Demo)",
-            database=db_engine_label(),
-        )
-    finally:
-        conn.close()
+    return HealthResponse(
+        status="ok",
+        region="Patna, Bihar (Demo)",
+        database=db_engine_label(),
+    )
 
 
 @app.get("/gate")
@@ -111,8 +116,10 @@ def gate_scanner_page():
 
 
 @app.get("/api/config", response_model=ConfigResponse)
-def get_config() -> ConfigResponse:
+def get_config(response: Response) -> ConfigResponse:
+    response.headers["Cache-Control"] = "public, max-age=300"
     conn = get_connection()
+    had_error = False
     try:
         return ConfigResponse(
             region_en="Demo · Patna Region",
@@ -123,8 +130,11 @@ def get_config() -> ConfigResponse:
             transport_modes=list(TRANSPORT_MODES.values()),
             dates=get_upcoming_dates(),
         )
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.get("/api/compare", response_model=CompareResponse)
@@ -140,29 +150,20 @@ def compare_mandis(
         )
 
     conn = get_connection()
+    had_error = False
     try:
         crop_row = get_crop_by_id(conn, crop_id)
         if not crop_row:
             raise HTTPException(status_code=404, detail=f"Crop '{crop_id}' not found.")
 
-        crop = CropOut(
-            id=crop_row["id"],
-            name_en=crop_row["name_en"],
-            name_hi=crop_row["name_hi"],
-            emoji=crop_row["emoji"],
-            base_price_qtl=float(crop_row["base_price_qtl"]),
-            perishable=bool(crop_row["perishable"]),
-            max_safe_days=int(crop_row["max_safe_days"]),
-            monthly_shrinkage_pct=float(crop_row["monthly_shrinkage_pct"]),
-        )
-
+        crop = CropOut(**crop_row)
         mandis = get_all_mandis(conn)
         today_str = date.today().isoformat()
+        occ_totals = get_all_mandi_occupancy_totals(conn, today_str)
         items: List[MandiCompareItem] = []
 
         for m in mandis:
             modal_price = get_mandi_crop_price(conn, m["id"], crop_id, crop.base_price_qtl)
-
             gross, freight, fees, net = compute_mandi_net(
                 modal_price_qtl=modal_price,
                 qty_qtl=qty,
@@ -172,10 +173,7 @@ def compare_mandis(
                 unloading_per_qtl=float(m["unloading_per_qtl"]),
                 transport=transport,
             )
-
-            slots = get_slots_with_counts(conn, m["id"], today_str)
-            total_booked = sum(s["booked"] for s in slots)
-            total_cap = sum(s["capacity"] for s in slots)
+            total_booked, total_cap = occ_totals.get(m["id"], (0, 82))
             occ_pct, crowd_status, est_wait = classify_slot(total_booked, total_cap)
 
             items.append(
@@ -211,8 +209,11 @@ def compare_mandis(
             savings_vs_nearest=savings_vs_nearest,
             mandis=sorted_by_net,
         )
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.get("/api/slots", response_model=SlotsResponse)
@@ -226,6 +227,7 @@ def get_mandi_slots(
         raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
 
     conn = get_connection()
+    had_error = False
     try:
         mandi = get_mandi_by_id(conn, mandi_id)
         if not mandi:
@@ -264,8 +266,11 @@ def get_mandi_slots(
             recommended_slot_label_hi=quietest.label_hi,
             slots=slot_items,
         )
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.post("/api/bookings", response_model=BookingOut, status_code=201)
@@ -282,6 +287,7 @@ def create_booking(
         raise HTTPException(status_code=400, detail="Invalid arrival_date format. Use YYYY-MM-DD.") from exc
 
     conn = get_connection()
+    had_error = False
     try:
         mandi = get_mandi_by_id(conn, payload.mandi_id)
         if not mandi:
@@ -318,8 +324,13 @@ def create_booking(
                 detail="Selected time slot is full. Please choose a quieter slot.",
             )
         return BookingOut(**booking)
+    except HTTPException:
+        raise
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.get("/api/bookings", response_model=List[BookingOut])
@@ -330,11 +341,15 @@ def get_bookings(
         raise HTTPException(status_code=401, detail="Please sign in to view your passes.")
 
     conn = get_connection()
+    had_error = False
     try:
         rows = list_bookings(conn, user_id=user_id)
         return [BookingOut(**r) for r in rows]
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.delete("/api/bookings/{booking_id}")
@@ -346,6 +361,7 @@ def cancel_booking(
         raise HTTPException(status_code=401, detail="Please sign in to cancel a pass.")
 
     conn = get_connection()
+    had_error = False
     try:
         result = delete_booking_by_id(conn, booking_id, user_id=user_id)
         if result == "not_found":
@@ -353,8 +369,13 @@ def cancel_booking(
         if result == "forbidden":
             raise HTTPException(status_code=403, detail="You can only cancel your own gate pass.")
         return {"status": "cancelled", "booking_id": booking_id}
+    except HTTPException:
+        raise
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.post("/api/gate/checkin", response_model=GateCheckinResponse)
@@ -363,6 +384,7 @@ def gate_checkin(payload: GateCheckinRequest) -> GateCheckinResponse:
         raise HTTPException(status_code=403, detail="Invalid operator PIN.")
 
     conn = get_connection()
+    had_error = False
     try:
         state, booking = checkin_booking(conn, payload.booking_id)
         if state == "not_found":
@@ -385,8 +407,13 @@ def gate_checkin(payload: GateCheckinRequest) -> GateCheckinResponse:
             message="Verified! Tractor cleared to proceed to assigned gate lane.",
             booking=BookingOut(**booking),
         )
+    except HTTPException:
+        raise
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.get("/api/gate/queue", response_model=GateQueueResponse)
@@ -400,6 +427,7 @@ def gate_queue(
         raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
 
     conn = get_connection()
+    had_error = False
     try:
         data = get_gate_queue(conn, mandi_id, date_str)
         return GateQueueResponse(
@@ -411,13 +439,17 @@ def gate_queue(
             recent_checkins=[BookingOut(**r) for r in data["recent_checkins"]],
             waiting_passes=[BookingOut(**r) for r in data["waiting_passes"]],
         )
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 @app.post("/api/storage-eval", response_model=StorageEvalResponse)
 def storage_evaluation(payload: StorageEvalRequest) -> StorageEvalResponse:
     conn = get_connection()
+    had_error = False
     try:
         crop_row = get_crop_by_id(conn, payload.crop_id)
         if not crop_row:
@@ -427,24 +459,8 @@ def storage_evaluation(payload: StorageEvalRequest) -> StorageEvalResponse:
         if not storage_row:
             raise HTTPException(status_code=404, detail=f"Storage '{payload.storage_id}' not found.")
 
-        crop = CropOut(
-            id=crop_row["id"],
-            name_en=crop_row["name_en"],
-            name_hi=crop_row["name_hi"],
-            emoji=crop_row["emoji"],
-            base_price_qtl=float(crop_row["base_price_qtl"]),
-            perishable=bool(crop_row["perishable"]),
-            max_safe_days=int(crop_row["max_safe_days"]),
-            monthly_shrinkage_pct=float(crop_row["monthly_shrinkage_pct"]),
-        )
-        storage = StorageOut(
-            id=storage_row["id"],
-            name_en=storage_row["name_en"],
-            name_hi=storage_row["name_hi"],
-            distance_km=float(storage_row["distance_km"]),
-            rent_per_qtl_month=float(storage_row["rent_per_qtl_month"]),
-            wdra_registered=bool(storage_row["wdra_registered"]),
-        )
+        crop = CropOut(**crop_row)
+        storage = StorageOut(**storage_row)
 
         rent = (
             payload.rent_override_per_qtl_month
@@ -473,8 +489,13 @@ def storage_evaluation(payload: StorageEvalRequest) -> StorageEvalResponse:
             enwr_eligible=storage.wdra_registered,
             **eval_result,
         )
+    except HTTPException:
+        raise
+    except Exception:
+        had_error = True
+        raise
     finally:
-        conn.close()
+        release_connection(conn, had_error=had_error)
 
 
 if FRONTEND_DIR.exists():
