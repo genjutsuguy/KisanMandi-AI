@@ -70,7 +70,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="KisanMandi AI API",
-    version="1.2.1",
+    version="1.2.2",
     lifespan=lifespan,
 )
 
@@ -93,8 +93,10 @@ app.add_middleware(
 async def add_static_cache_headers(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith("/assets/") or path.endswith((".css", ".js", ".jpg", ".png", ".svg")):
+    if path.startswith("/assets/") or path.endswith((".jpg", ".png", ".svg")):
         response.headers["Cache-Control"] = "public, max-age=86400"
+    elif path.endswith((".css", ".js")):
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 
