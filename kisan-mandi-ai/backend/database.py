@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import os
 import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-DB_PATH = Path(__file__).resolve().parent / "kisan_mandi.db"
+DB_PATH = (
+    Path("/tmp/kisan_mandi.db")
+    if os.environ.get("VERCEL")
+    else Path(__file__).resolve().parent / "kisan_mandi.db"
+)
 
 
 def get_connection() -> sqlite3.Connection:

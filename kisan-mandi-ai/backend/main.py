@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
@@ -56,6 +57,9 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+if os.environ.get("VERCEL"):
+    init_db()
 
 app.add_middleware(
     CORSMiddleware,
