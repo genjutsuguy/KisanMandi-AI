@@ -8,6 +8,7 @@ from typing import List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .auth import get_optional_user
@@ -18,6 +19,7 @@ from .calculators import (
     evaluate_storage,
 )
 from .database import (
+    checkin_booking,
     create_booking_atomic,
     db_engine_label,
     delete_booking_by_id,
@@ -26,6 +28,7 @@ from .database import (
     get_all_storages,
     get_connection,
     get_crop_by_id,
+    get_gate_queue,
     get_mandi_by_id,
     get_mandi_crop_price,
     get_slots_with_counts,
@@ -40,6 +43,9 @@ from .schemas import (
     CompareResponse,
     ConfigResponse,
     CropOut,
+    GateCheckinRequest,
+    GateCheckinResponse,
+    GateQueueResponse,
     HealthResponse,
     MandiCompareItem,
     SlotsResponse,
@@ -51,6 +57,7 @@ from .schemas import (
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 REQUIRE_AUTH = os.environ.get("REQUIRE_AUTH", "false").lower() == "true"
+OPERATOR_PIN = os.environ.get("OPERATOR_PIN", "1234")
 
 
 @asynccontextmanager
@@ -61,7 +68,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="KisanMandi AI API",
-    version="1.1.0",
+    version="1.2.0",
     lifespan=lifespan,
 )
 
@@ -93,6 +100,14 @@ def health_check() -> HealthResponse:
         )
     finally:
         conn.close()
+
+
+@app.get("/gate")
+def gate_scanner_page():
+    gate_file = FRONTEND_DIR / "gate.html"
+    if not gate_file.exists():
+        raise HTTPException(status_code=404, detail="Gate scanner page not found.")
+    return FileResponse(str(gate_file))
 
 
 @app.get("/api/config", response_model=ConfigResponse)
@@ -338,6 +353,64 @@ def cancel_booking(
         if result == "forbidden":
             raise HTTPException(status_code=403, detail="You can only cancel your own gate pass.")
         return {"status": "cancelled", "booking_id": booking_id}
+    finally:
+        conn.close()
+
+
+@app.post("/api/gate/checkin", response_model=GateCheckinResponse)
+def gate_checkin(payload: GateCheckinRequest) -> GateCheckinResponse:
+    if payload.operator_pin.strip() != OPERATOR_PIN:
+        raise HTTPException(status_code=403, detail="Invalid operator PIN.")
+
+    conn = get_connection()
+    try:
+        state, booking = checkin_booking(conn, payload.booking_id)
+        if state == "not_found":
+            raise HTTPException(
+                status_code=404,
+                detail=f"Gate pass '{payload.booking_id.strip().upper()}' not found.",
+            )
+        if state == "already_checked_in":
+            raise HTTPException(
+                status_code=409,
+                detail=f"Pass already checked in at {booking['checked_in_at']}.",
+            )
+        if state == "cancelled":
+            raise HTTPException(
+                status_code=409,
+                detail="This gate pass was cancelled and cannot enter.",
+            )
+        return GateCheckinResponse(
+            status="checked_in",
+            message="Verified! Tractor cleared to proceed to assigned gate lane.",
+            booking=BookingOut(**booking),
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/api/gate/queue", response_model=GateQueueResponse)
+def gate_queue(
+    mandi_id: str = Query(..., min_length=1),
+    date_str: str = Query(..., alias="date", min_length=10, max_length=10),
+) -> GateQueueResponse:
+    try:
+        date.fromisoformat(date_str)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
+
+    conn = get_connection()
+    try:
+        data = get_gate_queue(conn, mandi_id, date_str)
+        return GateQueueResponse(
+            mandi_id=data["mandi_id"],
+            arrival_date=data["arrival_date"],
+            total_booked=data["total_booked"],
+            checked_in=data["checked_in"],
+            waiting=data["waiting"],
+            recent_checkins=[BookingOut(**r) for r in data["recent_checkins"]],
+            waiting_passes=[BookingOut(**r) for r in data["waiting_passes"]],
+        )
     finally:
         conn.close()
 

@@ -567,3 +567,53 @@ def delete_booking_by_id(
     _exec(conn, "DELETE FROM bookings WHERE booking_id = ?", (booking_id,))
     conn.commit()
     return "deleted"
+def checkin_booking(conn: Any, booking_id: str) -> tuple[str, Optional[Dict[str, Any]]]:
+    code = booking_id.strip().upper()
+    row = _exec(conn, "SELECT status FROM bookings WHERE booking_id = ?", (code,)).fetchone()
+    if not row:
+        return "not_found", None
+    status = row["status"]
+    if status == "checked_in":
+        return "already_checked_in", get_booking_by_id(conn, code)
+    if status == "cancelled":
+        return "cancelled", get_booking_by_id(conn, code)
+    checked_in_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    _exec(
+        conn,
+        "UPDATE bookings SET status = 'checked_in', checked_in_at = ? WHERE booking_id = ?",
+        (checked_in_at, code),
+    )
+    conn.commit()
+    return "ok", get_booking_by_id(conn, code)
+
+
+def get_gate_queue(conn: Any, mandi_id: str, arrival_date: str) -> Dict[str, Any]:
+    rows = _exec(
+        conn,
+        """
+        SELECT b.*,
+               m.name_en AS mandi_name_en, m.name_hi AS mandi_name_hi,
+               c.name_en AS crop_name_en, c.name_hi AS crop_name_hi, c.emoji AS crop_emoji,
+               s.label_en AS slot_label_en, s.label_hi AS slot_label_hi
+        FROM bookings b
+        JOIN mandis m ON b.mandi_id = m.id
+        JOIN crops c ON b.crop_id = c.id
+        JOIN slot_templates s ON b.slot_id = s.id
+        WHERE b.mandi_id = ? AND b.arrival_date = ? AND b.status != 'cancelled'
+        ORDER BY b.created_at DESC
+        """,
+        (mandi_id, arrival_date),
+    ).fetchall()
+    all_passes = [dict(r) for r in rows]
+    checked = [p for p in all_passes if p["status"] == "checked_in"]
+    checked.sort(key=lambda x: x.get("checked_in_at") or "", reverse=True)
+    waiting = [p for p in all_passes if p["status"] == "booked"]
+    return {
+        "mandi_id": mandi_id,
+        "arrival_date": arrival_date,
+        "total_booked": len(all_passes),
+        "checked_in": len(checked),
+        "waiting": len(waiting),
+        "recent_checkins": checked[:10],
+        "waiting_passes": waiting[:20],
+    }
