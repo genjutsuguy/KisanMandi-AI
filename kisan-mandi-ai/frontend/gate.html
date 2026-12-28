@@ -1,544 +1,1270 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KisanMandi AI · Gate Scanner</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2314452b'/%3E%3Cpath d='M18 35c0 8.5 6.3 14 14 14s14-5.5 14-14' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M32 20v28' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M31 35c-9-.5-13-6-14-12 8.5.5 13.5 5.5 14 12z' fill='%234ade80'/%3E%3Cpath d='M33 35c9-.5 13-6 14-12-8.5.5-13.5 5.5-14 12z' fill='%234ade80'/%3E%3Ccircle cx='32' cy='16' r='5' fill='%236ee7b7'/%3E%3C/svg%3E" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
-  <style>
-    .gate-shell { max-width: 1140px; margin: 0 auto; padding: 24px 16px 48px; }
-    .live-pill { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 6px 14px; border-radius: 999px; background: rgba(220, 252, 231, 0.92); border: 1px solid rgba(21, 128, 61, 0.25); color: var(--emerald-600); font-size: 0.82rem; font-weight: 800; white-space: nowrap; }
-    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #16a34a; }
-    .back-portal-link { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(14, 51, 31, 0.16); background: rgba(255, 255, 255, 0.94); color: var(--forest-900); text-decoration: none; font-size: 0.9rem; font-weight: 700; white-space: nowrap; }
-    .gate-controls-card { border-radius: var(--radius-xl); padding: 18px 20px; margin-bottom: 18px; }
-    .gate-controls-grid { display: grid; grid-template-columns: 1.45fr 1fr 1fr auto; gap: 12px; align-items: end; }
-    .pin-wrap { position: relative; display: flex; align-items: center; }
-    .pin-wrap .input-control { padding-right: 46px; }
-    .pin-toggle-btn { position: absolute; right: 8px; width: 34px; height: 34px; border-radius: 10px; border: none; background: transparent; color: var(--text-muted); cursor: pointer; display: grid; place-items: center; }
-    .refresh-btn { min-height: 50px; width: 50px; border-radius: var(--radius-md); border: 1.5px solid rgba(14, 51, 31, 0.18); background: #ffffff; color: var(--forest-900); display: grid; place-items: center; cursor: pointer; }
-    .refresh-btn.spinning svg { animation: spin360 0.65s linear infinite; }
-    @keyframes spin360 { to { transform: rotate(360deg); } }
-    .gate-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
-    .gate-kpi { border-radius: var(--radius-xl); padding: 18px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .gate-kpi-label { font-size: 0.84rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; }
-    .gate-kpi-val { font-size: 2rem; font-weight: 800; line-height: 1.1; color: var(--forest-900); }
-    .gate-kpi-val.is-in { color: var(--emerald-600); }
-    .gate-kpi-val.is-wait { color: var(--amber-700); }
-    .kpi-icon-orb { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; font-size: 1.25rem; }
-    .gate-progress-bar { margin-bottom: 18px; padding: 12px 18px; border-radius: var(--radius-lg); display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-    .gate-progress-label { font-size: 0.86rem; font-weight: 700; color: var(--forest-900); white-space: nowrap; }
-    .gate-progress-track { flex: 1; min-width: 160px; height: 10px; border-radius: 999px; background: rgba(14, 51, 31, 0.12); overflow: hidden; }
-    .gate-progress-fill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #16a34a 0%, #4ade80 100%); transition: width 0.25s ease; }
-    .gate-progress-meta { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); white-space: nowrap; }
-    .gate-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 18px; align-items: start; }
-    .gate-panel { border-radius: var(--radius-xl); padding: 24px; }
-    .gate-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-    .gate-panel-title { margin: 2px 0 0; font-size: 1.2rem; font-weight: 800; color: var(--forest-900); }
-    .gate-verify-row { display: flex; gap: 10px; margin-bottom: 12px; }
-    .gate-code-input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-transform: uppercase; font-weight: 800; letter-spacing: 0.06em; }
-    .gate-cam-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
-    .gate-cam-btn { min-height: 44px; padding: 8px 16px; border-radius: 12px; border: 1.5px solid rgba(14, 51, 31, 0.18); background: #ffffff; color: var(--forest-900); font-family: inherit; font-size: 0.92rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
-    .gate-cam-btn.stop { border-color: #fca5a5; background: #fef2f2; color: var(--red-700); }
-    .scan-status { font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
-    .scan-status.active { color: var(--emerald-600); }
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KisanMandi AI · Gate Scanner</title>
+    <link rel="icon" type="image/svg+xml"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2314452b'/%3E%3Cpath d='M18 35c0 8.5 6.3 14 14 14s14-5.5 14-14' fill='none' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M32 20v28' stroke='%23ffffff' stroke-width='4.5' stroke-linecap='round'/%3E%3Cpath d='M31 35c-9-.5-13-6-14-12 8.5.5 13.5 5.5 14 12z' fill='%234ade80'/%3E%3Cpath d='M33 35c9-.5 13-6 14-12-8.5.5-13.5 5.5-14 12z' fill='%234ade80'/%3E%3Ccircle cx='32' cy='16' r='5' fill='%236ee7b7'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap"
+        rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css?v=3" />
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js" defer></script>
+    <style>
+        .gate-shell {
+            max-width: 1140px;
+            margin: 0 auto;
+            padding: 24px 16px 48px;
+        }
 
-    /* Block layout so html5-qrcode video always gets full width */
-    .scanner-stage {
-      display: block;
-      width: 100%;
-      border-radius: 16px;
-      overflow: hidden;
-      border: 2px dashed rgba(14, 51, 31, 0.22);
-      background: rgba(255, 255, 255, 0.72);
-      min-height: 120px;
-    }
-    .scanner-stage.is-active {
-      border-style: solid;
-      border-color: var(--emerald-600);
-      background: #0b1f14;
-      min-height: 260px;
-    }
-    .scanner-placeholder {
-      text-align: center;
-      padding: 34px 18px;
-      color: var(--text-muted);
-      font-size: 0.92rem;
-      font-weight: 600;
-    }
-    #reader {
-      width: 100% !important;
-      display: block;
-    }
-    #reader video {
-      width: 100% !important;
-      height: auto !important;
-      display: block;
-      border-radius: 14px;
-    }
+        .live-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            min-height: 40px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: rgba(220, 252, 231, 0.92);
+            border: 1px solid rgba(21, 128, 61, 0.25);
+            color: var(--emerald-600);
+            font-size: 0.82rem;
+            font-weight: 800;
+            white-space: nowrap;
+        }
 
-    .gate-result { margin-top: 14px; padding: 16px 18px; border-radius: 16px; display: none; border: 1.5px solid transparent; }
-    .gate-result.ok { display: block; background: #dcfce7; border-color: #86efac; color: var(--forest-900); }
-    .gate-result.err { display: block; background: #fee2e2; border-color: #fca5a5; color: var(--red-700); }
-    .gate-result.busy { display: block; background: #f3f7f2; border-color: rgba(14, 51, 31, 0.16); color: var(--forest-900); }
-    .gate-result-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
-    .gate-result h3 { margin: 0; font-size: 1.02rem; font-weight: 800; }
-    .gate-lane-badge { padding: 4px 12px; border-radius: 999px; background: var(--forest-900); color: #ffffff; font-size: 0.78rem; font-weight: 800; }
-    .gate-result p { margin: 0; font-size: 0.9rem; line-height: 1.5; }
-    .gate-tip { margin-top: 12px; font-size: 0.82rem; font-weight: 600; color: var(--text-muted); }
-    .queue-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-    .queue-section-head h3 { margin: 0; font-size: 0.96rem; font-weight: 800; color: var(--forest-900); }
-    .count-pill { padding: 3px 10px; border-radius: 999px; font-size: 0.76rem; font-weight: 800; }
-    .count-pill.wait { background: var(--amber-100); color: var(--amber-700); }
-    .count-pill.in { background: var(--emerald-100); color: var(--emerald-600); }
-    .queue-list { display: flex; flex-direction: column; gap: 10px; max-height: 300px; overflow-y: auto; }
-    .queue-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; border-radius: 14px; background: #ffffff; border: 1px solid rgba(14, 51, 31, 0.1); }
-    .queue-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.94rem; font-weight: 800; color: var(--forest-900); }
-    .queue-meta { margin-top: 2px; font-size: 0.82rem; font-weight: 600; color: var(--text-muted); }
-    .queue-divider { height: 1px; background: rgba(14, 51, 31, 0.1); margin: 20px 0 16px; }
-    .queue-empty { padding: 18px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.72); border: 1px dashed rgba(14, 51, 31, 0.18); text-align: center; font-size: 0.86rem; font-weight: 600; color: var(--text-muted); }
-    @media (max-width: 960px) { .gate-controls-grid { grid-template-columns: 1fr 1fr; } .gate-grid { grid-template-columns: 1fr; } }
-    @media (max-width: 640px) {
-      .gate-shell { padding: 16px 12px 36px; }
-      .gate-controls-grid, .gate-kpis { grid-template-columns: 1fr; }
-      .gate-verify-row { flex-direction: column; }
-      .gate-verify-row .btn-primary-lg { width: 100%; }
-      .gate-panel { padding: 18px; }
-      .live-pill { display: none; }
-      .back-portal-link span { display: none; }
-    }
-  </style>
+        .live-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #16a34a;
+        }
+
+        .back-portal-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            min-height: 42px;
+            padding: 8px 16px;
+            border-radius: 999px;
+            border: 1px solid rgba(14, 51, 31, 0.16);
+            background: rgba(255, 255, 255, 0.94);
+            color: var(--forest-900);
+            text-decoration: none;
+            font-size: 0.9rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .gate-controls-card {
+            border-radius: var(--radius-xl);
+            padding: 18px 20px;
+            margin-bottom: 18px;
+        }
+
+        .gate-controls-grid {
+            display: grid;
+            grid-template-columns: 1.45fr 1fr 1fr auto;
+            gap: 12px;
+            align-items: end;
+        }
+
+        .pin-wrap {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+
+        .pin-wrap .input-control {
+            padding-right: 46px;
+        }
+
+        .pin-toggle-btn {
+            position: absolute;
+            right: 8px;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            cursor: pointer;
+            display: grid;
+            place-items: center;
+        }
+
+        .refresh-btn {
+            min-height: 50px;
+            width: 50px;
+            border-radius: var(--radius-md);
+            border: 1.5px solid rgba(14, 51, 31, 0.18);
+            background: #ffffff;
+            color: var(--forest-900);
+            display: grid;
+            place-items: center;
+            cursor: pointer;
+        }
+
+        .refresh-btn.spinning svg {
+            animation: spin360 0.65s linear infinite;
+        }
+
+        @keyframes spin360 {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        .gate-kpis {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 14px;
+            margin-bottom: 18px;
+        }
+
+        .gate-kpi {
+            border-radius: var(--radius-xl);
+            padding: 18px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .gate-kpi-label {
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .gate-kpi-val {
+            font-size: 2rem;
+            font-weight: 800;
+            line-height: 1.1;
+            color: var(--forest-900);
+        }
+
+        .gate-kpi-val.is-in {
+            color: var(--emerald-600);
+        }
+
+        .gate-kpi-val.is-wait {
+            color: var(--amber-700);
+        }
+
+        .kpi-icon-orb {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            display: grid;
+            place-items: center;
+            flex-shrink: 0;
+            font-size: 1.25rem;
+        }
+
+        .gate-progress-bar {
+            margin-bottom: 18px;
+            padding: 12px 18px;
+            border-radius: var(--radius-lg);
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+        }
+
+        .gate-progress-label {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--forest-900);
+            white-space: nowrap;
+        }
+
+        .gate-progress-track {
+            flex: 1;
+            min-width: 160px;
+            height: 10px;
+            border-radius: 999px;
+            background: rgba(14, 51, 31, 0.12);
+            overflow: hidden;
+        }
+
+        .gate-progress-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 999px;
+            background: linear-gradient(90deg, #16a34a 0%, #4ade80 100%);
+            transition: width 0.2s ease;
+        }
+
+        .gate-progress-meta {
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .gate-grid {
+            display: grid;
+            grid-template-columns: 1.05fr 0.95fr;
+            gap: 18px;
+            align-items: start;
+        }
+
+        .gate-panel {
+            border-radius: var(--radius-xl);
+            padding: 24px;
+        }
+
+        .gate-panel-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .gate-panel-title {
+            margin: 2px 0 0;
+            font-size: 1.2rem;
+            font-weight: 800;
+            color: var(--forest-900);
+        }
+
+        .gate-verify-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .gate-code-input {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            text-transform: uppercase;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+        }
+
+        .gate-cam-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+            align-items: center;
+        }
+
+        .gate-cam-btn {
+            min-height: 44px;
+            padding: 8px 16px;
+            border-radius: 12px;
+            border: 1.5px solid rgba(14, 51, 31, 0.18);
+            background: #ffffff;
+            color: var(--forest-900);
+            font-family: inherit;
+            font-size: 0.9rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .gate-cam-btn.stop {
+            border-color: #fca5a5;
+            background: #fef2f2;
+            color: var(--red-700);
+        }
+
+        .gate-cam-btn.torch-on {
+            border-color: #f59e0b;
+            background: #fef3c7;
+            color: #92400e;
+        }
+
+        .scan-status {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--text-muted);
+        }
+
+        .scan-status.active {
+            color: var(--emerald-600);
+        }
+
+        /* Full-frame GPay-style live scanner stage */
+        .scanner-stage {
+            position: relative;
+            display: block;
+            width: 100%;
+            border-radius: 18px;
+            overflow: hidden;
+            border: 2px dashed rgba(14, 51, 31, 0.22);
+            background: rgba(255, 255, 255, 0.72);
+            min-height: 120px;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .scanner-stage.is-active {
+            border-style: solid;
+            border-color: rgba(21, 128, 61, 0.7);
+            background: #07140d;
+            aspect-ratio: 4 / 3;
+            min-height: 260px;
+        }
+
+        .scanner-stage.scan-flash {
+            border-color: #4ade80 !important;
+            box-shadow: 0 0 0 5px rgba(74, 222, 128, 0.55);
+        }
+
+        .scanner-placeholder {
+            text-align: center;
+            padding: 36px 18px;
+            color: var(--text-muted);
+            font-size: 0.92rem;
+            font-weight: 600;
+        }
+
+        #cam-video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: none;
+        }
+
+        .scanner-stage.is-active #cam-video {
+            display: block;
+        }
+
+        /* Visual viewfinder brackets only — full frame is scanned */
+        .vf-overlay {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .scanner-stage.is-active .vf-overlay {
+            display: flex;
+        }
+
+        .vf-box {
+            position: relative;
+            width: 62%;
+            max-width: 260px;
+            aspect-ratio: 1 / 1;
+        }
+
+        .vf-corner {
+            position: absolute;
+            width: 34px;
+            height: 34px;
+            border: 4px solid rgba(255, 255, 255, 0.92);
+            border-radius: 6px;
+            transition: border-color 0.12s ease, transform 0.12s ease;
+        }
+
+        .vf-tl {
+            top: 0;
+            left: 0;
+            border-right: none;
+            border-bottom: none;
+        }
+
+        .vf-tr {
+            top: 0;
+            right: 0;
+            border-left: none;
+            border-bottom: none;
+        }
+
+        .vf-bl {
+            bottom: 0;
+            left: 0;
+            border-right: none;
+            border-top: none;
+        }
+
+        .vf-br {
+            bottom: 0;
+            right: 0;
+            border-left: none;
+            border-top: none;
+        }
+
+        .scanner-stage.scan-flash .vf-corner {
+            border-color: #4ade80;
+            transform: scale(1.06);
+        }
+
+        .vf-line {
+            position: absolute;
+            left: 10px;
+            right: 10px;
+            height: 2px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, transparent 0%, #4ade80 50%, transparent 100%);
+            animation: scanSweep 1.8s ease-in-out infinite;
+            opacity: 0.9;
+        }
+
+        @keyframes scanSweep {
+
+            0%,
+            100% {
+                top: 12%;
+            }
+
+            50% {
+                top: 86%;
+            }
+        }
+
+        .vf-badge {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(7, 20, 13, 0.72);
+            color: #dcfce7;
+            font-size: 0.74rem;
+            font-weight: 700;
+            white-space: nowrap;
+            letter-spacing: 0.02em;
+        }
+
+        .gate-result {
+            margin-top: 14px;
+            padding: 16px 18px;
+            border-radius: 16px;
+            display: none;
+            border: 1.5px solid transparent;
+        }
+
+        .gate-result.ok {
+            display: block;
+            background: #dcfce7;
+            border-color: #86efac;
+            color: var(--forest-900);
+        }
+
+        .gate-result.err {
+            display: block;
+            background: #fee2e2;
+            border-color: #fca5a5;
+            color: var(--red-700);
+        }
+
+        .gate-result.busy {
+            display: block;
+            background: #f3f7f2;
+            border-color: rgba(14, 51, 31, 0.16);
+            color: var(--forest-900);
+        }
+
+        .gate-result-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 6px;
+        }
+
+        .gate-result h3 {
+            margin: 0;
+            font-size: 1.02rem;
+            font-weight: 800;
+        }
+
+        .gate-lane-badge {
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: var(--forest-900);
+            color: #ffffff;
+            font-size: 0.78rem;
+            font-weight: 800;
+        }
+
+        .gate-result p {
+            margin: 0;
+            font-size: 0.9rem;
+            line-height: 1.5;
+        }
+
+        .gate-tip {
+            margin-top: 12px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .queue-section-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .queue-section-head h3 {
+            margin: 0;
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: var(--forest-900);
+        }
+
+        .count-pill {
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 800;
+        }
+
+        .count-pill.wait {
+            background: var(--amber-100);
+            color: var(--amber-700);
+        }
+
+        .count-pill.in {
+            background: var(--emerald-100);
+            color: var(--emerald-600);
+        }
+
+        .queue-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .queue-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 13px 14px;
+            border-radius: 14px;
+            background: #ffffff;
+            border: 1px solid rgba(14, 51, 31, 0.1);
+        }
+
+        .queue-id {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.94rem;
+            font-weight: 800;
+            color: var(--forest-900);
+        }
+
+        .queue-meta {
+            margin-top: 2px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .queue-divider {
+            height: 1px;
+            background: rgba(14, 51, 31, 0.1);
+            margin: 20px 0 16px;
+        }
+
+        .queue-empty {
+            padding: 18px 14px;
+            border-radius: 14px;
+            background: rgba(255, 255, 255, 0.72);
+            border: 1px dashed rgba(14, 51, 31, 0.18);
+            text-align: center;
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 960px) {
+            .gate-controls-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+
+            .gate-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .gate-shell {
+                padding: 16px 12px 36px;
+            }
+
+            .gate-controls-grid,
+            .gate-kpis {
+                grid-template-columns: 1fr;
+            }
+
+            .gate-verify-row {
+                flex-direction: column;
+            }
+
+            .gate-verify-row .btn-primary-lg {
+                width: 100%;
+            }
+
+            .gate-panel {
+                padding: 18px;
+            }
+
+            .live-pill {
+                display: none;
+            }
+
+            .back-portal-link span {
+                display: none;
+            }
+        }
+    </style>
 </head>
+
 <body>
-  <div class="bg-backdrop"></div>
-  <div class="bg-tint"></div>
+    <div class="bg-backdrop"></div>
+    <div class="bg-tint"></div>
 
-  <div class="topbar-wrap">
-    <header class="topbar">
-      <a class="brand-btn" href="/" style="text-decoration:none;">
-        <div class="brand-icon" aria-hidden="true">
-          <svg width="26" height="26" viewBox="0 0 64 64" fill="none">
-            <path d="M18 35c0 8.5 6.3 14 14 14s14-5.5 14-14" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
-            <path d="M32 20v28" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round"/>
-            <path d="M31 35c-9-.5-13-6-14-12 8.5.5 13.5 5.5 14 12z" fill="#4ade80"/>
-            <path d="M33 35c9-.5 13-6 14-12-8.5.5-13.5 5.5-14 12z" fill="#4ade80"/>
-            <circle cx="32" cy="16" r="5" fill="#6ee7b7"/>
-          </svg>
-        </div>
-        <div class="brand-text">
-          <span class="brand-title">KisanMandi AI</span>
-          <span class="brand-subtitle" id="txt-subtitle">Gate Operator Scanner</span>
-        </div>
-      </a>
-      <div class="topbar-actions">
-        <div class="live-pill"><span class="live-dot"></span><span id="txt-live">Live · 5s sync</span></div>
-        <button class="lang-toggle" id="btn-lang" type="button">हिंदी</button>
-        <a class="back-portal-link" href="/">← <span id="txt-back">Farmer App</span></a>
-      </div>
-    </header>
-  </div>
-
-  <main class="gate-shell">
-    <section class="glass-card gate-controls-card">
-      <div class="gate-controls-grid">
-        <div class="field-group">
-          <label for="mandi-select" id="lbl-mandi">Mandi</label>
-          <select id="mandi-select" class="input-control"></select>
-        </div>
-        <div class="field-group">
-          <label for="date-select" id="lbl-date">Arrival Date</label>
-          <input type="date" id="date-select" class="input-control" />
-        </div>
-        <div class="field-group">
-          <label for="pin-input" id="lbl-pin">Operator PIN</label>
-          <div class="pin-wrap">
-            <input type="password" id="pin-input" class="input-control" placeholder="Demo: 1234" value="1234" autocomplete="off" />
-            <button type="button" class="pin-toggle-btn" id="btn-toggle-pin" aria-label="Show or hide PIN">👁</button>
-          </div>
-        </div>
-        <button type="button" class="refresh-btn" id="btn-refresh" aria-label="Refresh queue">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
-            <polyline points="21 3 21 9 15 9"></polyline>
-          </svg>
-        </button>
-      </div>
-    </section>
-
-    <section class="gate-kpis">
-      <div class="glass-card gate-kpi">
-        <div><div class="gate-kpi-label" id="lbl-booked">Total Booked</div><div class="gate-kpi-val" id="kpi-booked">0</div></div>
-        <div class="kpi-icon-orb icon-blue" aria-hidden="true">📋</div>
-      </div>
-      <div class="glass-card gate-kpi">
-        <div><div class="gate-kpi-label" id="lbl-checked">Checked In</div><div class="gate-kpi-val is-in" id="kpi-in">0</div></div>
-        <div class="kpi-icon-orb icon-green" aria-hidden="true">✅</div>
-      </div>
-      <div class="glass-card gate-kpi">
-        <div><div class="gate-kpi-label" id="lbl-waiting">Waiting at Gate</div><div class="gate-kpi-val is-wait" id="kpi-wait">0</div></div>
-        <div class="kpi-icon-orb icon-amber" aria-hidden="true">⏳</div>
-      </div>
-    </section>
-
-    <div class="glass-card gate-progress-bar">
-      <span class="gate-progress-label" id="lbl-progress">Check-in Progress</span>
-      <div class="gate-progress-track"><div class="gate-progress-fill" id="progress-fill"></div></div>
-      <span class="gate-progress-meta" id="progress-meta">0%</span>
+    <div class="topbar-wrap">
+        <header class="topbar">
+            <a class="brand-btn" href="/" style="text-decoration:none;">
+                <div class="brand-icon" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 64 64" fill="none">
+                        <path d="M18 35c0 8.5 6.3 14 14 14s14-5.5 14-14" stroke="#ffffff" stroke-width="4.5"
+                            stroke-linecap="round" />
+                        <path d="M32 20v28" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" />
+                        <path d="M31 35c-9-.5-13-6-14-12 8.5.5 13.5 5.5 14 12z" fill="#4ade80" />
+                        <path d="M33 35c9-.5 13-6 14-12-8.5.5-13.5 5.5-14 12z" fill="#4ade80" />
+                        <circle cx="32" cy="16" r="5" fill="#6ee7b7" />
+                    </svg>
+                </div>
+                <div class="brand-text">
+                    <span class="brand-title">KisanMandi AI</span>
+                    <span class="brand-subtitle" id="txt-subtitle">Gate Operator Scanner</span>
+                </div>
+            </a>
+            <div class="topbar-actions">
+                <div class="live-pill"><span class="live-dot"></span><span id="txt-live">Live · 5s sync</span></div>
+                <button class="lang-toggle" id="btn-lang" type="button">हिंदी</button>
+                <a class="back-portal-link" href="/">← <span id="txt-back">Farmer App</span></a>
+            </div>
+        </header>
     </div>
 
-    <section class="gate-grid">
-      <div class="glass-panel gate-panel">
-        <div class="gate-panel-head">
-          <div>
-            <span class="step-kicker" id="kicker-scan">GATE CHECK-IN</span>
-            <h2 class="gate-panel-title" id="heading-scan">Scan QR or Enter Gate Pass</h2>
-          </div>
+    <main class="gate-shell">
+        <section class="glass-card gate-controls-card">
+            <div class="gate-controls-grid">
+                <div class="field-group">
+                    <label for="mandi-select" id="lbl-mandi">Mandi</label>
+                    <select id="mandi-select" class="input-control"></select>
+                </div>
+                <div class="field-group">
+                    <label for="date-select" id="lbl-date">Arrival Date</label>
+                    <input type="date" id="date-select" class="input-control" />
+                </div>
+                <div class="field-group">
+                    <label for="pin-input" id="lbl-pin">Operator PIN</label>
+                    <div class="pin-wrap">
+                        <input type="password" id="pin-input" class="input-control" placeholder="Demo: 1234"
+                            value="1234" autocomplete="off" />
+                        <button type="button" class="pin-toggle-btn" id="btn-toggle-pin"
+                            aria-label="Show or hide PIN">👁</button>
+                    </div>
+                </div>
+                <button type="button" class="refresh-btn" id="btn-refresh" aria-label="Refresh queue">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                        <polyline points="21 3 21 9 15 9"></polyline>
+                    </svg>
+                </button>
+            </div>
+        </section>
+
+        <section class="gate-kpis">
+            <div class="glass-card gate-kpi">
+                <div>
+                    <div class="gate-kpi-label" id="lbl-booked">Total Booked</div>
+                    <div class="gate-kpi-val" id="kpi-booked">0</div>
+                </div>
+                <div class="kpi-icon-orb icon-blue" aria-hidden="true">📋</div>
+            </div>
+            <div class="glass-card gate-kpi">
+                <div>
+                    <div class="gate-kpi-label" id="lbl-checked">Checked In</div>
+                    <div class="gate-kpi-val is-in" id="kpi-in">0</div>
+                </div>
+                <div class="kpi-icon-orb icon-green" aria-hidden="true">✅</div>
+            </div>
+            <div class="glass-card gate-kpi">
+                <div>
+                    <div class="gate-kpi-label" id="lbl-waiting">Waiting at Gate</div>
+                    <div class="gate-kpi-val is-wait" id="kpi-wait">0</div>
+                </div>
+                <div class="kpi-icon-orb icon-amber" aria-hidden="true">⏳</div>
+            </div>
+        </section>
+
+        <div class="glass-card gate-progress-bar">
+            <span class="gate-progress-label" id="lbl-progress">Check-in Progress</span>
+            <div class="gate-progress-track">
+                <div class="gate-progress-fill" id="progress-fill"></div>
+            </div>
+            <span class="gate-progress-meta" id="progress-meta">0%</span>
         </div>
-        <div class="gate-verify-row">
-          <input type="text" id="code-input" class="input-control gate-code-input" placeholder="e.g. KM-A1B2C3" autocomplete="off" />
-          <button type="button" class="btn-primary-lg" id="btn-checkin">Verify &amp; Check In</button>
-        </div>
-        <div class="gate-cam-row">
-          <button type="button" class="gate-cam-btn" id="btn-start-cam"><span id="txt-start-cam">Start Camera Scanner</span></button>
-          <button type="button" class="gate-cam-btn stop hidden" id="btn-stop-cam"><span id="txt-stop-cam">Stop Camera</span></button>
-          <span class="scan-status" id="scan-status"></span>
-        </div>
-        <div class="scanner-stage" id="scanner-stage">
-          <div class="scanner-placeholder" id="scanner-placeholder"><span id="txt-cam-hint">Point camera at a farmer's QR gate pass</span></div>
-          <div id="reader"></div>
-        </div>
-        <div id="result-box" class="gate-result" role="status" aria-live="polite"></div>
-        <div class="gate-tip" id="txt-tip">Tip: Tap any waiting pass on the right to check it in during a demo.</div>
-      </div>
 
-      <div class="glass-panel gate-panel">
-        <div class="gate-panel-head">
-          <div>
-            <span class="step-kicker" id="kicker-queue">LIVE QUEUE</span>
-            <h2 class="gate-panel-title" id="heading-queue">Tractor Arrivals</h2>
-          </div>
-        </div>
-        <div class="queue-section-head">
-          <h3 id="heading-waiting">Waiting Passes</h3>
-          <span class="count-pill wait" id="waiting-count">0</span>
-        </div>
-        <div class="queue-list" id="waiting-list"><div class="queue-empty">Loading queue…</div></div>
-        <div class="queue-divider"></div>
-        <div class="queue-section-head">
-          <h3 id="heading-recent">Recent Check-Ins</h3>
-          <span class="count-pill in" id="checked-count">0</span>
-        </div>
-        <div class="queue-list" id="checked-list"><div class="queue-empty">No check-ins yet for this date.</div></div>
-      </div>
-    </section>
-  </main>
+        <section class="gate-grid">
+            <div class="glass-panel gate-panel">
+                <div class="gate-panel-head">
+                    <div>
+                        <span class="step-kicker" id="kicker-scan">GATE CHECK-IN</span>
+                        <h2 class="gate-panel-title" id="heading-scan">Scan QR or Enter Gate Pass</h2>
+                    </div>
+                </div>
+                <div class="gate-verify-row">
+                    <input type="text" id="code-input" class="input-control gate-code-input"
+                        placeholder="e.g. KM-A1B2C3" autocomplete="off" />
+                    <button type="button" class="btn-primary-lg" id="btn-checkin">Verify &amp; Check In</button>
+                </div>
+                <div class="gate-cam-row">
+                    <button type="button" class="gate-cam-btn" id="btn-start-cam"><span id="txt-start-cam">Start Fast
+                            Scanner</span></button>
+                    <button type="button" class="gate-cam-btn stop hidden" id="btn-stop-cam"><span
+                            id="txt-stop-cam">Stop Camera</span></button>
+                    <button type="button" class="gate-cam-btn hidden" id="btn-torch"><span id="txt-torch">🔦
+                            Light</span></button>
+                    <span class="scan-status" id="scan-status"></span>
+                </div>
+                <div class="scanner-stage" id="scanner-stage">
+                    <div class="scanner-placeholder" id="scanner-placeholder"><span id="txt-cam-hint">Point camera at a
+                            farmer's QR gate pass</span></div>
+                    <video id="cam-video" playsinline muted autoplay></video>
+                    <div class="vf-overlay" aria-hidden="true">
+                        <div class="vf-box">
+                            <div class="vf-corner vf-tl"></div>
+                            <div class="vf-corner vf-tr"></div>
+                            <div class="vf-corner vf-bl"></div>
+                            <div class="vf-corner vf-br"></div>
+                            <div class="vf-line"></div>
+                        </div>
+                        <div class="vf-badge" id="vf-badge">Fast Scan · Full-Frame</div>
+                    </div>
+                </div>
+                <canvas id="scan-canvas" class="hidden"></canvas>
+                <div id="result-box" class="gate-result" role="status" aria-live="polite"></div>
+                <div class="gate-tip" id="txt-tip">Tip: Show the QR anywhere in frame — it locks on automatically and
+                    checks in immediately.</div>
+            </div>
 
-  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+            <div class="glass-panel gate-panel">
+                <div class="gate-panel-head">
+                    <div>
+                        <span class="step-kicker" id="kicker-queue">LIVE QUEUE</span>
+                        <h2 class="gate-panel-title" id="heading-queue">Tractor Arrivals</h2>
+                    </div>
+                </div>
+                <div class="queue-section-head">
+                    <h3 id="heading-waiting">Waiting Passes</h3>
+                    <span class="count-pill wait" id="waiting-count">0</span>
+                </div>
+                <div class="queue-list" id="waiting-list">
+                    <div class="queue-empty">Loading queue…</div>
+                </div>
+                <div class="queue-divider"></div>
+                <div class="queue-section-head">
+                    <h3 id="heading-recent">Recent Check-Ins</h3>
+                    <span class="count-pill in" id="checked-count">0</span>
+                </div>
+                <div class="queue-list" id="checked-list">
+                    <div class="queue-empty">No check-ins yet for this date.</div>
+                </div>
+            </div>
+        </section>
+    </main>
 
-  <script>
-    const I18N = {
-      en: {
-        langBtn: 'हिंदी', subtitle: 'Gate Operator Scanner', live: 'Live · 5s sync', back: 'Farmer App',
-        mandi: 'Mandi', date: 'Arrival Date', pin: 'Operator PIN', booked: 'Total Booked',
-        checked: 'Checked In', waiting: 'Waiting at Gate', progress: 'Check-in Progress',
-        kickerScan: 'GATE CHECK-IN', headingScan: 'Scan QR or Enter Gate Pass', verifyBtn: 'Verify & Check In',
-        startCam: 'Start Camera Scanner', stopCam: 'Stop Camera', camHint: "Point camera at a farmer's QR gate pass",
-        tip: 'Tip: Tap any waiting pass on the right to check it in during a demo.',
-        kickerQueue: 'LIVE QUEUE', headingQueue: 'Tractor Arrivals', headingWaiting: 'Waiting Passes',
-        headingRecent: 'Recent Check-Ins', btnCheckIn: 'Check In', badgeIn: 'Checked In',
-        emptyWaiting: 'All passes checked in (or none booked for this mandi & date).',
-        emptyRecent: 'No check-ins yet for this date.', verifiedTitle: 'Verified — Proceed to',
-        rejectedTitle: 'Rejected', checkingTitle: 'Verifying pass…', enterCodeTitle: 'Enter a pass code',
-        enterCodeBody: 'Please type or scan a KM-XXXXXX gate pass.', camUnavailable: 'Camera unavailable',
-        camUnavailableBody: 'Allow camera permission or enter the KM-XXXXXX code manually.',
-        scannerLoading: 'Scanner is still loading. Try again in a second.', netErrTitle: 'Connection error',
-        netErrBody: 'Could not reach the server. Please try again.', updated: 'Updated', qtl: 'qtl',
-        camActive: 'Camera active — scanning…', detected: 'Detected',
-      },
-      hi: {
-        langBtn: 'EN', subtitle: 'गेट ऑपरेटर स्कैनर', live: 'लाइव · 5s सिंक', back: 'किसान ऐप',
-        mandi: 'मंडी', date: 'आगमन तारीख', pin: 'ऑपरेटर PIN', booked: 'कुल बुकिंग',
-        checked: 'चेक-इन हुए', waiting: 'गेट पर प्रतीक्षारत', progress: 'चेक-इन प्रगति',
-        kickerScan: 'गेट चेक-इन', headingScan: 'QR स्कैन करें या पास कोड डालें', verifyBtn: 'सत्यापित और चेक-इन करें',
-        startCam: 'कैमरा स्कैनर शुरू करें', stopCam: 'कैमरा बंद करें', camHint: 'किसान के QR गेट पास पर कैमरा रखें',
-        tip: 'टिप: डेमो के दौरान दाईं ओर किसी भी पास पर टैप करके चेक-इन करें।',
-        kickerQueue: 'लाइव कतार', headingQueue: 'ट्रैक्टर आगमन', headingWaiting: 'प्रतीक्षारत पास',
-        headingRecent: 'हालिया चेक-इन', btnCheckIn: 'चेक-इन', badgeIn: 'चेक-इन हो गया',
-        emptyWaiting: 'सभी पास चेक-इन हो चुके हैं (या इस मंडी/तारीख की कोई बुकिंग नहीं है)।',
-        emptyRecent: 'इस तारीख के लिए अभी कोई चेक-इन नहीं हुआ है।', verifiedTitle: 'सत्यापित — आगे बढ़ें:',
-        rejectedTitle: 'अस्वीकृत', checkingTitle: 'पास जांचा जा रहा है…', enterCodeTitle: 'पास कोड दर्ज करें',
-        enterCodeBody: 'कृपया KM-XXXXXX गेट पास टाइप या स्कैन करें।', camUnavailable: 'कैमरा उपलब्ध नहीं',
-        camUnavailableBody: 'कैमरा अनुमति दें या KM-XXXXXX कोड हाथ से दर्ज करें।',
-        scannerLoading: 'स्कैनर लोड हो रहा है। कृपया एक सेकंड बाद पुनः प्रयास करें।', netErrTitle: 'कनेक्शन त्रुटि',
-        netErrBody: 'सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।', updated: 'अपडेट:', qtl: 'क्विंटल',
-        camActive: 'कैमरा चालू है — स्कैन हो रहा है…', detected: 'मिला:',
-      },
-    };
+    <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-    let lang = 'en', mandis = [], lastQueue = null, lastUpdatedTime = null;
-    let qrScanner = null, isVerifying = false, isLoadingQueue = false, lastScanCode = '', lastScanAt = 0;
+    <script>
+        const I18N = {
+            en: {
+                langBtn: 'हिंदी', subtitle: 'Gate Operator Scanner', live: 'Live · 5s sync', back: 'Farmer App',
+                mandi: 'Mandi', date: 'Arrival Date', pin: 'Operator PIN', booked: 'Total Booked',
+                checked: 'Checked In', waiting: 'Waiting at Gate', progress: 'Check-in Progress',
+                kickerScan: 'GATE CHECK-IN', headingScan: 'Scan QR or Enter Gate Pass', verifyBtn: 'Verify & Check In',
+                startCam: 'Start Fast Scanner', stopCam: 'Stop Camera', torch: '🔦 Light',
+                camHint: "Point camera at a farmer's QR gate pass",
+                tip: 'Tip: Show the QR anywhere in frame — it locks on automatically and checks in immediately.',
+                kickerQueue: 'LIVE QUEUE', headingQueue: 'Tractor Arrivals', headingWaiting: 'Waiting Passes',
+                headingRecent: 'Recent Check-Ins', btnCheckIn: 'Check In', badgeIn: 'Checked In',
+                emptyWaiting: 'All passes checked in (or none booked for this mandi & date).',
+                emptyRecent: 'No check-ins yet for this date.', verifiedTitle: 'Verified — Proceed to',
+                rejectedTitle: 'Rejected', checkingTitle: 'Verifying pass…', enterCodeTitle: 'Enter a pass code',
+                enterCodeBody: 'Please type or scan a KM-XXXXXX gate pass.', camUnavailable: 'Camera unavailable',
+                camUnavailableBody: 'Allow camera permission or enter the KM-XXXXXX code manually.',
+                netErrTitle: 'Connection error', netErrBody: 'Could not reach the server. Please try again.',
+                updated: 'Updated', qtl: 'qtl', camActive: 'Ready — hold QR anywhere in frame',
+                detected: 'Locked:', badgeNative: 'Fast Scan · Native GPU', badgeJsQr: 'Fast Scan · Full-Frame',
+            },
+            hi: {
+                langBtn: 'EN', subtitle: 'गेट ऑपरेटर स्कैनर', live: 'लाइव · 5s सिंक', back: 'किसान ऐप',
+                mandi: 'मंडी', date: 'आगमन तारीख', pin: 'ऑपरेटर PIN', booked: 'कुल बुकिंग',
+                checked: 'चेक-इन हुए', waiting: 'गेट पर प्रतीक्षारत', progress: 'चेक-इन प्रगति',
+                kickerScan: 'गेट चेक-इन', headingScan: 'QR स्कैन करें या पास कोड डालें', verifyBtn: 'सत्यापित और चेक-इन करें',
+                startCam: 'फास्ट स्कैनर शुरू करें', stopCam: 'कैमरा बंद करें', torch: '🔦 लाइट',
+                camHint: 'किसान के QR गेट पास पर कैमरा रखें',
+                tip: 'टिप: QR को फ्रेम में कहीं भी दिखाएं — यह तुरंत लॉक होकर चेक-इन कर देगा।',
+                kickerQueue: 'लाइव कतार', headingQueue: 'ट्रैक्टर आगमन', headingWaiting: 'प्रतीक्षारत पास',
+                headingRecent: 'हालिया चेक-इन', btnCheckIn: 'चेक-इन', badgeIn: 'चेक-इन हो गया',
+                emptyWaiting: 'सभी पास चेक-इन हो चुके हैं (या इस मंडी/तारीख की कोई बुकिंग नहीं है)।',
+                emptyRecent: 'इस तारीख के लिए अभी कोई चेक-इन नहीं हुआ है।', verifiedTitle: 'सत्यापित — आगे बढ़ें:',
+                rejectedTitle: 'अस्वीकृत', checkingTitle: 'पास जांचा जा रहा है…', enterCodeTitle: 'पास कोड दर्ज करें',
+                enterCodeBody: 'कृपया KM-XXXXXX गेट पास टाइप या स्कैन करें।', camUnavailable: 'कैमरा उपलब्ध नहीं',
+                camUnavailableBody: 'कैमरा अनुमति दें या KM-XXXXXX कोड हाथ से दर्ज करें।',
+                netErrTitle: 'कनेक्शन त्रुटि', netErrBody: 'सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।',
+                updated: 'अपडेट:', qtl: 'क्विंटल', camActive: 'तैयार — QR फ्रेम में कहीं भी दिखाएं',
+                detected: 'लॉक हुआ:', badgeNative: 'फास्ट स्कैन · Native GPU', badgeJsQr: 'फास्ट स्कैन · फुल-फ्रेम',
+            },
+        };
 
-    const mandiSel = document.getElementById('mandi-select');
-    const dateSel = document.getElementById('date-select');
-    const pinInput = document.getElementById('pin-input');
-    const codeInput = document.getElementById('code-input');
-    const verifyBtn = document.getElementById('btn-checkin');
-    const resultBox = document.getElementById('result-box');
-    const waitingList = document.getElementById('waiting-list');
-    const checkedList = document.getElementById('checked-list');
-    const refreshBtn = document.getElementById('btn-refresh');
-    const startCamBtn = document.getElementById('btn-start-cam');
-    const stopCamBtn = document.getElementById('btn-stop-cam');
-    const scannerStage = document.getElementById('scanner-stage');
-    const scannerPlaceholder = document.getElementById('scanner-placeholder');
-    const scanStatus = document.getElementById('scan-status');
+        let lang = 'en', mandis = [], lastQueue = null, lastUpdatedTime = null;
+        let isLoadingQueue = false, activeInFlight = new Set(), recentScanMap = new Map();
+        let mediaStream = null, videoTrack = null, scanLoopId = null, scanBusy = false, torchOn = false;
+        let nativeDetector = null, scannerEngine = 'none', audioCtx = null;
 
-    const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
+        const mandiSel = document.getElementById('mandi-select');
+        const dateSel = document.getElementById('date-select');
+        const pinInput = document.getElementById('pin-input');
+        const codeInput = document.getElementById('code-input');
+        const verifyBtn = document.getElementById('btn-checkin');
+        const resultBox = document.getElementById('result-box');
+        const waitingList = document.getElementById('waiting-list');
+        const checkedList = document.getElementById('checked-list');
+        const refreshBtn = document.getElementById('btn-refresh');
+        const startCamBtn = document.getElementById('btn-start-cam');
+        const stopCamBtn = document.getElementById('btn-stop-cam');
+        const torchBtn = document.getElementById('btn-torch');
+        const scannerStage = document.getElementById('scanner-stage');
+        const scannerPlaceholder = document.getElementById('scanner-placeholder');
+        const scanStatus = document.getElementById('scan-status');
+        const camVideo = document.getElementById('cam-video');
+        const scanCanvas = document.getElementById('scan-canvas');
+        const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+        const vfBadge = document.getElementById('vf-badge');
 
-    function getLocalTodayIso() {
-      const d = new Date();
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    }
+        const t = (k) => (I18N[lang] && I18N[lang][k]) || I18N.en[k] || k;
 
-    function showToast(msg, isError = false) {
-      const wrap = document.getElementById('toast-container');
-      const el = document.createElement('div');
-      el.className = 'toast' + (isError ? ' toast-error' : '');
-      el.textContent = msg;
-      wrap.appendChild(el);
-      setTimeout(() => el.remove(), 2600);
-    }
+        function ensureAudio() {
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            } catch { }
+        }
 
-    function applyConfigData(data) {
-      mandis = data.mandis || [];
-      const selected = mandiSel.value;
-      mandiSel.innerHTML = mandis.map(m => `<option value="${m.id}">${lang === 'hi' && m.name_hi ? m.name_hi : m.name_en}</option>`).join('');
-      if (selected) mandiSel.value = selected;
-      if (!dateSel.value) dateSel.value = data.dates?.[0]?.date || getLocalTodayIso();
-    }
+        function beepOk() {
+            try {
+                ensureAudio();
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                [[880, 0, 0.08], [1320, 0.085, 0.14]].forEach(([freq, offset, dur]) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.14, now + offset);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + dur);
+                });
+            } catch { }
+        }
 
-    function applyTranslations() {
-      document.documentElement.lang = lang;
-      document.getElementById('btn-lang').textContent = t('langBtn');
-      document.getElementById('txt-subtitle').textContent = t('subtitle');
-      document.getElementById('txt-live').textContent = t('live');
-      document.getElementById('txt-back').textContent = t('back');
-      document.getElementById('lbl-mandi').textContent = t('mandi');
-      document.getElementById('lbl-date').textContent = t('date');
-      document.getElementById('lbl-pin').textContent = t('pin');
-      document.getElementById('lbl-booked').textContent = t('booked');
-      document.getElementById('lbl-checked').textContent = t('checked');
-      document.getElementById('lbl-waiting').textContent = t('waiting');
-      document.getElementById('lbl-progress').textContent = t('progress');
-      document.getElementById('kicker-scan').textContent = t('kickerScan');
-      document.getElementById('heading-scan').textContent = t('headingScan');
-      verifyBtn.textContent = t('verifyBtn');
-      document.getElementById('txt-start-cam').textContent = t('startCam');
-      document.getElementById('txt-stop-cam').textContent = t('stopCam');
-      document.getElementById('txt-cam-hint').textContent = t('camHint');
-      document.getElementById('txt-tip').textContent = t('tip');
-      document.getElementById('kicker-queue').textContent = t('kickerQueue');
-      document.getElementById('heading-queue').textContent = t('headingQueue');
-      document.getElementById('heading-waiting').textContent = t('headingWaiting');
-      document.getElementById('heading-recent').textContent = t('headingRecent');
-      if (mandis.length) applyConfigData({ mandis });
-      if (lastQueue) renderQueue(lastQueue);
-    }
+        function beepErr() {
+            try {
+                ensureAudio();
+                if (!audioCtx) return;
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.value = 220;
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.22);
+            } catch { }
+        }
 
-    function showResult(kind, title, bodyHtml, laneBadge = '') {
-      resultBox.className = 'gate-result ' + kind;
-      resultBox.innerHTML = `<div class="gate-result-top"><h3>${title}</h3>${laneBadge ? `<span class="gate-lane-badge">${laneBadge}</span>` : ''}</div><p>${bodyHtml}</p>`;
-    }
+        function flashLock() {
+            scannerStage.classList.add('scan-flash');
+            setTimeout(() => scannerStage.classList.remove('scan-flash'), 420);
+        }
 
-    function renderQueue(q) {
-      const booked = Number(q.total_booked || 0);
-      const checked = Number(q.checked_in || 0);
-      const waiting = Number(q.waiting || 0);
-      const pct = booked > 0 ? Math.min(100, Math.round((checked / booked) * 100)) : 0;
+        function getLocalTodayIso() {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
 
-      document.getElementById('kpi-booked').textContent = booked;
-      document.getElementById('kpi-in').textContent = checked;
-      document.getElementById('kpi-wait').textContent = waiting;
-      document.getElementById('progress-fill').style.width = pct + '%';
-      const timeStr = lastUpdatedTime ? lastUpdatedTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-      document.getElementById('progress-meta').textContent = `${pct}%${timeStr ? ` · ${t('updated')} ${timeStr}` : ''}`;
+        function showToast(msg, isError = false) {
+            const wrap = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            el.className = 'toast' + (isError ? ' toast-error' : '');
+            el.textContent = msg;
+            wrap.appendChild(el);
+            setTimeout(() => el.remove(), 2400);
+        }
 
-      const waitingItems = q.waiting_passes || [];
-      const recentItems = q.recent_checkins || [];
-      document.getElementById('waiting-count').textContent = waitingItems.length;
-      document.getElementById('checked-count').textContent = recentItems.length;
+        function applyConfigData(data) {
+            mandis = data.mandis || [];
+            const selected = mandiSel.value;
+            mandiSel.innerHTML = mandis.map(m => `<option value="${m.id}">${lang === 'hi' && m.name_hi ? m.name_hi : m.name_en}</option>`).join('');
+            if (selected) mandiSel.value = selected;
+            if (!dateSel.value) dateSel.value = data.dates?.[0]?.date || getLocalTodayIso();
+        }
 
-      waitingList.innerHTML = waitingItems.length
-        ? waitingItems.map(p => `
+        function applyTranslations() {
+            document.documentElement.lang = lang;
+            document.getElementById('btn-lang').textContent = t('langBtn');
+            document.getElementById('txt-subtitle').textContent = t('subtitle');
+            document.getElementById('txt-live').textContent = t('live');
+            document.getElementById('txt-back').textContent = t('back');
+            document.getElementById('lbl-mandi').textContent = t('mandi');
+            document.getElementById('lbl-date').textContent = t('date');
+            document.getElementById('lbl-pin').textContent = t('pin');
+            document.getElementById('lbl-booked').textContent = t('booked');
+            document.getElementById('lbl-checked').textContent = t('checked');
+            document.getElementById('lbl-waiting').textContent = t('waiting');
+            document.getElementById('lbl-progress').textContent = t('progress');
+            document.getElementById('kicker-scan').textContent = t('kickerScan');
+            document.getElementById('heading-scan').textContent = t('headingScan');
+            verifyBtn.textContent = t('verifyBtn');
+            document.getElementById('txt-start-cam').textContent = t('startCam');
+            document.getElementById('txt-stop-cam').textContent = t('stopCam');
+            document.getElementById('txt-torch').textContent = t('torch');
+            document.getElementById('txt-cam-hint').textContent = t('camHint');
+            document.getElementById('txt-tip').textContent = t('tip');
+            document.getElementById('kicker-queue').textContent = t('kickerQueue');
+            document.getElementById('heading-queue').textContent = t('headingQueue');
+            document.getElementById('heading-waiting').textContent = t('headingWaiting');
+            document.getElementById('heading-recent').textContent = t('headingRecent');
+            if (scannerEngine === 'native') vfBadge.textContent = t('badgeNative');
+            else if (scannerEngine === 'jsqr') vfBadge.textContent = t('badgeJsQr');
+            if (mandis.length) applyConfigData({ mandis });
+            if (lastQueue) renderQueue(lastQueue);
+        }
+
+        function showResult(kind, title, bodyHtml, laneBadge = '') {
+            resultBox.className = 'gate-result ' + kind;
+            resultBox.innerHTML = `<div class="gate-result-top"><h3>${title}</h3>${laneBadge ? `<span class="gate-lane-badge">${laneBadge}</span>` : ''}</div><p>${bodyHtml}</p>`;
+        }
+
+        function renderQueue(q) {
+            const booked = Number(q.total_booked || 0);
+            const checked = Number(q.checked_in || 0);
+            const waiting = Number(q.waiting || 0);
+            const pct = booked > 0 ? Math.min(100, Math.round((checked / booked) * 100)) : 0;
+
+            document.getElementById('kpi-booked').textContent = booked;
+            document.getElementById('kpi-in').textContent = checked;
+            document.getElementById('kpi-wait').textContent = waiting;
+            document.getElementById('progress-fill').style.width = pct + '%';
+            const timeStr = lastUpdatedTime ? lastUpdatedTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+            document.getElementById('progress-meta').textContent = `${pct}%${timeStr ? ` · ${t('updated')} ${timeStr}` : ''}`;
+
+            const waitingItems = q.waiting_passes || [];
+            const recentItems = q.recent_checkins || [];
+            document.getElementById('waiting-count').textContent = waitingItems.length;
+            document.getElementById('checked-count').textContent = recentItems.length;
+
+            waitingList.innerHTML = waitingItems.length
+                ? waitingItems.map(p => `
             <div class="queue-item">
               <div><div class="queue-id">${p.booking_id}</div><div class="queue-meta">${p.farmer_name} · ${p.crop_emoji} ${p.qty_qtl} ${t('qtl')} · ${lang === 'hi' && p.slot_label_hi ? p.slot_label_hi : p.slot_label_en}</div></div>
               <button type="button" class="btn-outline-sm" onclick="verifyPass('${p.booking_id}')">${t('btnCheckIn')}</button>
             </div>`).join('')
-        : `<div class="queue-empty">${t('emptyWaiting')}</div>`;
+                : `<div class="queue-empty">${t('emptyWaiting')}</div>`;
 
-      checkedList.innerHTML = recentItems.length
-        ? recentItems.map(p => `
+            checkedList.innerHTML = recentItems.length
+                ? recentItems.map(p => `
             <div class="queue-item">
               <div><div class="queue-id">${p.booking_id} · ${p.gate_lane}</div><div class="queue-meta">${p.farmer_name} · ${p.crop_emoji} ${p.qty_qtl} ${t('qtl')}</div></div>
               <span class="status-pill status-low">${t('badgeIn')}</span>
             </div>`).join('')
-        : `<div class="queue-empty">${t('emptyRecent')}</div>`;
-    }
-
-    async function loadConfig() {
-      try {
-        const res = await fetch('/api/config');
-        if (!res.ok) throw new Error('Config HTTP ' + res.status);
-        const data = await res.json();
-        applyConfigData(data);
-        await loadQueue(true);
-      } catch (err) {
-        waitingList.innerHTML = `<div class="queue-empty">${t('netErrBody')}</div>`;
-        showToast(t('netErrBody'), true);
-      }
-    }
-
-    async function loadQueue(force = false) {
-      if ((isLoadingQueue && !force) || !mandiSel.value || !dateSel.value) return;
-      isLoadingQueue = true;
-      refreshBtn.classList.add('spinning');
-      try {
-        const url = `/api/gate/queue?mandi_id=${encodeURIComponent(mandiSel.value)}&date=${encodeURIComponent(dateSel.value)}&_t=${Date.now()}`;
-        const res = await fetch(url, { cache: 'no-store' });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          showToast(err.detail || `Queue error (${res.status})`, true);
-          return;
+                : `<div class="queue-empty">${t('emptyRecent')}</div>`;
         }
-        lastQueue = await res.json();
-        lastUpdatedTime = new Date();
-        renderQueue(lastQueue);
-      } catch {
-        showToast(t('netErrBody'), true);
-      } finally {
-        isLoadingQueue = false;
-        refreshBtn.classList.remove('spinning');
-      }
-    }
 
-    async function verifyPass(rawCode) {
-      if (isVerifying) return;
-      const code = (rawCode || codeInput.value || '').trim().toUpperCase();
-      if (!code) return showResult('err', t('enterCodeTitle'), t('enterCodeBody'));
+        async function loadConfig() {
+            try {
+                const res = await fetch('/api/config');
+                if (!res.ok) throw new Error('Config HTTP ' + res.status);
+                const data = await res.json();
+                applyConfigData(data);
+                await loadQueue(true);
+            } catch {
+                waitingList.innerHTML = `<div class="queue-empty">${t('netErrBody')}</div>`;
+                showToast(t('netErrBody'), true);
+            }
+        }
 
-      codeInput.value = code;
-      isVerifying = true;
-      verifyBtn.disabled = true;
-      showResult('busy', t('checkingTitle'), `<strong>${code}</strong>`);
+        async function loadQueue(force = false) {
+            if ((isLoadingQueue && !force) || activeInFlight.size > 0 || !mandiSel.value || !dateSel.value) return;
+            isLoadingQueue = true;
+            refreshBtn.classList.add('spinning');
+            try {
+                const url = `/api/gate/queue?mandi_id=${encodeURIComponent(mandiSel.value)}&date=${encodeURIComponent(dateSel.value)}&_t=${Date.now()}`;
+                const res = await fetch(url, { cache: 'no-store' });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    showToast(err.detail || `Queue error (${res.status})`, true);
+                    return;
+                }
+                lastQueue = await res.json();
+                lastUpdatedTime = new Date();
+                renderQueue(lastQueue);
+            } catch {
+                showToast(t('netErrBody'), true);
+            } finally {
+                isLoadingQueue = false;
+                refreshBtn.classList.remove('spinning');
+            }
+        }
 
-      try {
-        const res = await fetch('/api/gate/checkin', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ booking_id: code, operator_pin: pinInput.value.trim() || '1234' }),
+        function applyOptimisticMove(code) {
+            if (!lastQueue || !Array.isArray(lastQueue.waiting_passes)) return null;
+            const idx = lastQueue.waiting_passes.findIndex(p => p.booking_id === code);
+            if (idx === -1) return null;
+            const backup = JSON.parse(JSON.stringify(lastQueue));
+            const [item] = lastQueue.waiting_passes.splice(idx, 1);
+            lastQueue.recent_checkins = [{ ...item, gate_lane: item.gate_lane || 'Gate …' }, ...(lastQueue.recent_checkins || [])];
+            lastQueue.waiting = Math.max(0, Number(lastQueue.waiting || 0) - 1);
+            lastQueue.checked_in = Number(lastQueue.checked_in || 0) + 1;
+            lastUpdatedTime = new Date();
+            renderQueue(lastQueue);
+            return backup;
+        }
+
+        async function verifyPass(rawCode) {
+            const code = (rawCode || codeInput.value || '').trim().toUpperCase();
+            if (!code) return showResult('err', t('enterCodeTitle'), t('enterCodeBody'));
+            if (activeInFlight.has(code)) return;
+
+            activeInFlight.add(code);
+            codeInput.value = code;
+
+            // Instant optimistic feedback so check-in feels sub-100ms
+            const rollback = applyOptimisticMove(code);
+            if (rollback) {
+                showResult('ok', `✓ ${t('verifiedTitle')} …`, `<strong>${code}</strong>`);
+            } else {
+                showResult('busy', t('checkingTitle'), `<strong>${code}</strong>`);
+            }
+
+            try {
+                const res = await fetch('/api/gate/checkin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ booking_id: code, operator_pin: pinInput.value.trim() || '1234' }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (rollback) { lastQueue = rollback; renderQueue(lastQueue); }
+                    recentScanMap.delete(code);
+                    beepErr();
+                    showResult('err', t('rejectedTitle'), data.detail || 'Could not verify pass.');
+                    showToast(data.detail || t('rejectedTitle'), true);
+                    return;
+                }
+                const b = data.booking;
+                if (lastQueue && Array.isArray(lastQueue.recent_checkins)) {
+                    const hit = lastQueue.recent_checkins.find(p => p.booking_id === b.booking_id);
+                    if (hit) hit.gate_lane = b.gate_lane;
+                    renderQueue(lastQueue);
+                }
+                showResult(
+                    'ok',
+                    `✓ ${t('verifiedTitle')} ${b.gate_lane}`,
+                    `<strong>${b.booking_id}</strong> · ${b.farmer_name}<br>${b.crop_emoji} ${lang === 'hi' && b.crop_name_hi ? b.crop_name_hi : b.crop_name_en} (${b.qty_qtl} ${t('qtl')}) · ${lang === 'hi' && b.mandi_name_hi ? b.mandi_name_hi : b.mandi_name_en}<br>${lang === 'hi' && b.slot_label_hi ? b.slot_label_hi : b.slot_label_en}`,
+                    b.gate_lane
+                );
+                showToast(`✓ ${b.booking_id} → ${b.gate_lane}`);
+                codeInput.value = '';
+                if (b.mandi_id && mandiSel.value !== b.mandi_id) mandiSel.value = b.mandi_id;
+                if (b.arrival_date && dateSel.value !== b.arrival_date) dateSel.value = b.arrival_date;
+                if (!rollback) loadQueue(true);
+            } catch {
+                if (rollback) { lastQueue = rollback; renderQueue(lastQueue); }
+                recentScanMap.delete(code);
+                beepErr();
+                showResult('err', t('netErrTitle'), t('netErrBody'));
+            } finally {
+                activeInFlight.delete(code);
+            }
+        }
+
+        function handleDecoded(raw) {
+            const match = String(raw || '').match(/KM-[A-Z0-9]{4,}/i);
+            const code = match ? match[0].toUpperCase() : String(raw || '').trim().toUpperCase();
+            if (!code) return;
+            const now = Date.now();
+            const prev = recentScanMap.get(code) || 0;
+            if (now - prev < 3000) return; // per-pass cooldown only — camera never pauses
+            recentScanMap.set(code, now);
+
+            flashLock();
+            beepOk();
+            if (navigator.vibrate) navigator.vibrate([45, 25, 45]);
+            scanStatus.textContent = `${t('detected')} ${code}`;
+            verifyPass(code);
+        }
+
+        async function initDetector() {
+            if ('BarcodeDetector' in window) {
+                try {
+                    const formats = await BarcodeDetector.getSupportedFormats();
+                    if (formats.includes('qr_code')) {
+                        nativeDetector = new BarcodeDetector({ formats: ['qr_code'] });
+                        scannerEngine = 'native';
+                        vfBadge.textContent = t('badgeNative');
+                        return;
+                    }
+                } catch { }
+            }
+            scannerEngine = 'jsqr';
+            vfBadge.textContent = t('badgeJsQr');
+        }
+
+        async function scanFrame() {
+            if (!mediaStream) return;
+            if (!scanBusy && camVideo.readyState >= 2 && camVideo.videoWidth > 0) {
+                scanBusy = true;
+                try {
+                    if (nativeDetector) {
+                        const codes = await nativeDetector.detect(camVideo);
+                        if (codes && codes.length) {
+                            for (const c of codes) {
+                                if (c.rawValue) { handleDecoded(c.rawValue); break; }
+                            }
+                        }
+                    } else if (window.jsQR) {
+                        const vw = camVideo.videoWidth;
+                        const vh = camVideo.videoHeight;
+                        const scale = Math.min(1, 640 / vw);
+                        const cw = Math.max(1, Math.floor(vw * scale));
+                        const ch = Math.max(1, Math.floor(vh * scale));
+                        if (scanCanvas.width !== cw || scanCanvas.height !== ch) {
+                            scanCanvas.width = cw;
+                            scanCanvas.height = ch;
+                        }
+                        scanCtx.drawImage(camVideo, 0, 0, cw, ch);
+                        const img = scanCtx.getImageData(0, 0, cw, ch);
+                        const hit = window.jsQR(img.data, cw, ch, { inversionAttempts: 'attemptBoth' });
+                        if (hit && hit.data) handleDecoded(hit.data);
+                    }
+                } catch { }
+                scanBusy = false;
+            }
+            scanLoopId = requestAnimationFrame(scanFrame);
+        }
+
+        async function startCamera() {
+            if (mediaStream) return;
+            ensureAudio();
+            await initDetector();
+
+            try {
+                try {
+                    mediaStream = await navigator.mediaDevices.getUserMedia({
+                        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                        audio: false,
+                    });
+                } catch {
+                    mediaStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+                }
+
+                camVideo.srcObject = mediaStream;
+                await camVideo.play();
+
+                videoTrack = mediaStream.getVideoTracks()[0] || null;
+                if (videoTrack && videoTrack.getCapabilities) {
+                    const caps = videoTrack.getCapabilities();
+                    if (caps.focusMode && caps.focusMode.includes('continuous')) {
+                        videoTrack.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => { });
+                    }
+                    if (caps.torch) {
+                        torchBtn.classList.remove('hidden');
+                    }
+                }
+
+                scannerPlaceholder.classList.add('hidden');
+                scannerStage.classList.add('is-active');
+                scanStatus.textContent = t('camActive');
+                scanStatus.classList.add('active');
+                startCamBtn.classList.add('hidden');
+                stopCamBtn.classList.remove('hidden');
+
+                scanLoopId = requestAnimationFrame(scanFrame);
+            } catch {
+                stopCamera();
+                showResult('err', t('camUnavailable'), t('camUnavailableBody'));
+            }
+        }
+
+        function stopCamera() {
+            if (scanLoopId) { cancelAnimationFrame(scanLoopId); scanLoopId = null; }
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(tr => tr.stop());
+                mediaStream = null;
+            }
+            videoTrack = null;
+            torchOn = false;
+            torchBtn.classList.add('hidden');
+            torchBtn.classList.remove('torch-on');
+            camVideo.srcObject = null;
+            scannerPlaceholder.classList.remove('hidden');
+            scannerStage.classList.remove('is-active', 'scan-flash');
+            scanStatus.textContent = '';
+            scanStatus.classList.remove('active');
+            startCamBtn.classList.remove('hidden');
+            stopCamBtn.classList.add('hidden');
+        }
+
+        torchBtn.addEventListener('click', async () => {
+            if (!videoTrack) return;
+            torchOn = !torchOn;
+            try {
+                await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+                torchBtn.classList.toggle('torch-on', torchOn);
+            } catch {
+                torchOn = false;
+            }
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          lastScanCode = ''; // allow immediate re-scan on failure
-          showResult('err', t('rejectedTitle'), data.detail || 'Could not verify pass.');
-          showToast(data.detail || t('rejectedTitle'), true);
-          return;
-        }
-        const b = data.booking;
-        showResult(
-          'ok',
-          `✓ ${t('verifiedTitle')} ${b.gate_lane}`,
-          `<strong>${b.booking_id}</strong> · ${b.farmer_name}<br>${b.crop_emoji} ${lang === 'hi' && b.crop_name_hi ? b.crop_name_hi : b.crop_name_en} (${b.qty_qtl} ${t('qtl')}) · ${lang === 'hi' && b.mandi_name_hi ? b.mandi_name_hi : b.mandi_name_en}<br>${lang === 'hi' && b.slot_label_hi ? b.slot_label_hi : b.slot_label_en}`,
-          b.gate_lane
-        );
-        showToast(`✓ ${b.booking_id} → ${b.gate_lane}`);
-        if (navigator.vibrate) navigator.vibrate(50);
-        codeInput.value = '';
-        // Sync queue dropdowns to match scanned pass if needed
-        if (b.mandi_id && mandiSel.value !== b.mandi_id) mandiSel.value = b.mandi_id;
-        if (b.arrival_date && dateSel.value !== b.arrival_date) dateSel.value = b.arrival_date;
-        await loadQueue(true);
-      } catch {
-        lastScanCode = '';
-        showResult('err', t('netErrTitle'), t('netErrBody'));
-      } finally {
-        isVerifying = false;
-        verifyBtn.disabled = false;
-      }
-    }
 
-    verifyBtn.addEventListener('click', () => verifyPass());
-    codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPass(); });
-    mandiSel.addEventListener('change', () => loadQueue(true));
-    dateSel.addEventListener('change', () => loadQueue(true));
-    refreshBtn.addEventListener('click', () => loadQueue(true));
-    document.getElementById('btn-lang').addEventListener('click', () => { lang = lang === 'en' ? 'hi' : 'en'; applyTranslations(); });
-    document.getElementById('btn-toggle-pin').addEventListener('click', () => { pinInput.type = pinInput.type === 'password' ? 'text' : 'password'; });
+        verifyBtn.addEventListener('click', () => verifyPass());
+        codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyPass(); });
+        mandiSel.addEventListener('change', () => loadQueue(true));
+        dateSel.addEventListener('change', () => loadQueue(true));
+        refreshBtn.addEventListener('click', () => loadQueue(true));
+        startCamBtn.addEventListener('click', startCamera);
+        stopCamBtn.addEventListener('click', stopCamera);
+        document.getElementById('btn-lang').addEventListener('click', () => { lang = lang === 'en' ? 'hi' : 'en'; applyTranslations(); });
+        document.getElementById('btn-toggle-pin').addEventListener('click', () => { pinInput.type = pinInput.type === 'password' ? 'text' : 'password'; });
 
-    startCamBtn.addEventListener('click', async () => {
-      if (!window.Html5Qrcode) return showResult('err', t('camUnavailable'), t('scannerLoading'));
-      if (qrScanner) return;
-      qrScanner = new Html5Qrcode('reader');
-      try {
-        scannerPlaceholder.classList.add('hidden');
-        scannerStage.classList.add('is-active');
-        scanStatus.textContent = t('camActive');
-        scanStatus.classList.add('active');
-
-        const onScanSuccess = async (decodedText) => {
-          const match = String(decodedText || '').match(/KM-[A-Z0-9]{4,}/i);
-          const code = match ? match[0].toUpperCase() : String(decodedText || '').trim().toUpperCase();
-          const now = Date.now();
-          if (!code || (code === lastScanCode && now - lastScanAt < 2500)) return;
-          lastScanCode = code;
-          lastScanAt = now;
-          scanStatus.textContent = `${t('detected')} ${code}`;
-          await verifyPass(code);
-        };
-
-        const scanCfg = { fps: 12, qrbox: { width: 220, height: 220 } };
-        try {
-          await qrScanner.start({ facingMode: 'environment' }, scanCfg, onScanSuccess);
-        } catch {
-          // Fallback to default webcam (laptop)
-          await qrScanner.start({ facingMode: 'user' }, scanCfg, onScanSuccess);
-        }
-
-        startCamBtn.classList.add('hidden');
-        stopCamBtn.classList.remove('hidden');
-      } catch {
-        qrScanner = null;
-        scannerPlaceholder.classList.remove('hidden');
-        scannerStage.classList.remove('is-active');
-        scanStatus.textContent = '';
-        scanStatus.classList.remove('active');
-        showResult('err', t('camUnavailable'), t('camUnavailableBody'));
-      }
-    });
-
-    stopCamBtn.addEventListener('click', async () => {
-      if (qrScanner) {
-        try { await qrScanner.stop(); qrScanner.clear(); } catch {}
-        qrScanner = null;
-      }
-      scannerPlaceholder.classList.remove('hidden');
-      scannerStage.classList.remove('is-active');
-      scanStatus.textContent = '';
-      scanStatus.classList.remove('active');
-      startCamBtn.classList.remove('hidden');
-      stopCamBtn.classList.add('hidden');
-    });
-
-    applyTranslations();
-    loadConfig();
-    setInterval(() => { if (!document.hidden && !isVerifying) loadQueue(); }, 5000);
-  </script>
+        applyTranslations();
+        loadConfig();
+        setInterval(() => { if (!document.hidden && activeInFlight.size === 0) loadQueue(); }, 5000);
+    </script>
 </body>
+
 </html>
